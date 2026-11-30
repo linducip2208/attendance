@@ -433,6 +433,23 @@ fn rows_to_fences(rows: Vec<sqlx::mysql::MySqlRow>) -> DbResult<Vec<GeofenceRow>
     Ok(out)
 }
 
+pub async fn subscription_of(pool: &MySqlPool, tenant_id: u64) -> DbResult<serde_json::Value> {
+    let r = sqlx::query(
+        "SELECT tenant_id, plan, seats, status, current_period_end FROM subscriptions WHERE tenant_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1")
+        .bind(tenant_id).fetch_optional(pool).await?;
+    match r {
+        Some(row) => Ok(serde_json::json!({
+            "tenant_id": row.try_get::<u64, _>("tenant_id")?,
+            "plan": row.try_get::<String, _>("plan")?,
+            "seats": row.try_get::<i32, _>("seats")?,
+            "status": row.try_get::<String, _>("status")?,
+            "current_period_end": row.try_get::<Option<chrono::NaiveDate>, _>("current_period_end")?.map(|d| d.to_string()),
+            "billing": "external provider (not integrated - BLOCKED_EXTERNAL)",
+        })),
+        None => Err(DbError::NotFound),
+    }
+}
+
 pub async fn tenant_accuracy_threshold(pool: &MySqlPool, tenant_id: u64) -> DbResult<i32> {
     let r: Option<(i32,)> =
         sqlx::query_as("SELECT gps_accuracy_threshold_m FROM tenant_settings WHERE tenant_id = ?")

@@ -47,6 +47,64 @@ pub struct Session {
     employee_name: String,
 }
 
+/// In-memory session token (per process). Production hardening would move this
+/// to Android Keystore-backed storage; memory-only is the honest interim step
+/// (never written to disk/logs).
+#[cfg(target_os = "android")]
+static SESSION_TOKEN: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+fn set_session_token(tok: &str) {
+    let m = SESSION_TOKEN.get_or_init(|| std::sync::Mutex::new(String::new()));
+    if let Ok(mut g) = m.lock() {
+        *g = tok.to_string();
+    }
+}
+
+#[cfg(target_os = "android")]
+fn get_session_token() -> Option<String> {
+    SESSION_TOKEN
+        .get()?
+        .lock()
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.clone())
+}
+
+/// Attendance history for the signed-in employee, formatted for the Slint
+/// history screen. Real API data; empty state when nothing is recorded.
+#[cfg(target_os = "android")]
+async fn api_history(base: &str, token: &str) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("client error: {e}"))?;
+    let r = client
+        .get(format!("{base}/api/v1/attendance/history?per_page=20"))
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| format!("network error: {e}"))?;
+    if !r.status().is_success() {
+        return Err(format!("server error: {}", r.status()));
+    }
+    let v: serde_json::Value = r.json().await.map_err(|e| format!("bad response: {e}"))?;
+    let items = v["data"].as_array().cloned().unwrap_or_default();
+    if items.is_empty() {
+        return Ok("No attendance records yet.".to_string());
+    }
+    let mut out = String::new();
+    for it in items.iter().take(20) {
+        out.push_str(&format!(
+            "{} | {} | risk {}\n",
+            it["work_date"].as_str().unwrap_or("?"),
+            it["state"].as_str().unwrap_or("?"),
+            it["risk_score"].as_i64().unwrap_or(0)
+        ));
+    }
+    Ok(out)
+}
+
 /// Real login against the backend. Returns the session or a displayable error.
 /// Never fabricates success: transport errors stay errors.
 pub async fn api_login(base: &str, email: &str, password: &str) -> Result<Session, String> {
@@ -113,6 +171,9 @@ fn android_main(app: slint::android::AndroidApp) {
                 .unwrap();
             let base = api_base();
             let out = rt.block_on(api_login(&base, &email, &password));
+            if let Ok(s) = &out {
+                set_session_token(&s.token);
+            }
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui.upgrade() {
                     match out {
@@ -142,6 +203,64 @@ fn android_main(app: slint::android::AndroidApp) {
     ui.on_do_check_out(move || {
         if let Some(ui) = weak3.upgrade() {
             ui.set_status("Check-out needs an active session (complete GPS binding first)".into());
+        }
+    });
+    let weak_go = ui.as_weak();
+    ui.on_do_go_home(move || {
+        if let Some(ui) = weak_go.upgrade() {
+            ui.set_screen("home".into());
+        }
+    });
+    /// Shared fetch: fills the history screen, used on navigation and refresh.
+    fn fetch_history(ui_weak: slint::Weak<App>) {
+        let ui = ui_weak.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let out = match get_session_token() {
+                Some(t) => rt.block_on(api_history(&api_base(), &t)),
+                None => Err("not signed in".to_string()),
+            };
+            #[cfg(target_os = "android")]
+            {
+                let summary = match &out {
+                    Ok(txt) => format!("HISTORY_OK bytes={}", txt.len()),
+                    Err(e) => format!("HISTORY_ERR {e}"),
+                };
+                let _ = std::fs::write(
+                    "/data/data/id.attendance.guard/files/history_result.txt",
+                    summary,
+                );
+            }
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    match out {
+                        Ok(txt) => ui.set_history_text(txt.into()),
+                        Err(e) => ui.set_history_text(format!("Failed to load: {e}").into()),
+                    }
+                }
+            });
+        });
+    }
+    let weak_hist = ui.as_weak();
+    ui.on_do_go_history(move || {
+        if let Some(ui) = weak_hist.upgrade() {
+            ui.set_screen("history".into());
+            ui.set_history_text("Loading…".into());
+        }
+        // Load immediately on navigation (the UI has no other refresh trigger).
+        fetch_history(weak_hist.clone());
+    });
+    let weak_h = ui.as_weak();
+    ui.on_do_load_history(move || {
+        fetch_history(weak_h.clone());
+    });
+    let weak_p = ui.as_weak();
+    ui.on_do_go_profile(move || {
+        if let Some(ui) = weak_p.upgrade() {
+            ui.set_screen("profile".into());
         }
     });
     // Heartbeat: proves the Slint event loop pumps frames on-device.
@@ -182,7 +301,11 @@ fn e2e_autologin(ui: &App) {
                 .enable_all()
                 .build()
                 .unwrap();
-            rt.block_on(api_login(&api_base(), &email, &password))
+            let out = rt.block_on(api_login(&api_base(), &email, &password));
+            if let Ok(s) = &out {
+                set_session_token(&s.token);
+            }
+            out
         });
         let summary = match &outcome {
             Ok(Ok(s)) => format!("OK user={}", s.employee_name),

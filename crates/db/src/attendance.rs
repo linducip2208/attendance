@@ -883,6 +883,16 @@ pub async fn overview_counts(pool: &MySqlPool, tenant_id: u64, day: NaiveDate) -
     .bind(tenant_id)
     .fetch_one(pool)
     .await?;
+    // Absent = active employees with no attendance record today.
+    let absent: Vec<(u64, String)> = sqlx::query_as(
+        "SELECT e.id, e.official_name FROM employees e LEFT JOIN attendance a
+         ON a.employee_id = e.id AND a.tenant_id = e.tenant_id AND a.work_date = ?
+         WHERE e.tenant_id = ? AND e.status = 'active' AND a.id IS NULL ORDER BY e.id LIMIT 200",
+    )
+    .bind(day)
+    .bind(tenant_id)
+    .fetch_all(pool)
+    .await?;
     Ok(serde_json::json!({
         "tenant_id": tenant_id, "date": day.to_string(),
         "by_state": by_state, "total": by_state.values().sum::<i64>(),
@@ -890,6 +900,8 @@ pub async fn overview_counts(pool: &MySqlPool, tenant_id: u64, day: NaiveDate) -
         "on_break": by_state.get("OnBreak").copied().unwrap_or(0),
         "checked_out": by_state.get("CheckedOut").copied().unwrap_or(0),
         "suspicious": susp, "pending_correction": pending,
+        "absent_today": absent.len(),
+        "absent": absent.iter().map(|(id, n)| serde_json::json!({"id": id, "name": n})).collect::<Vec<_>>(),
     }))
 }
 

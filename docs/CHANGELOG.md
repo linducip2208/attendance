@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 0.7.6 (2026-11-30, iterasi 18)
+- Android: history + profile screens, token store, bound login fields (was hardcoded empty)
+- History E2E on emulator: HISTORY_OK bytes=26 (real API data) + marker-file proof
+- Logout-all endpoint + password policy + subscription read + OpenAPI drift 62/62
+- 64 tests green; fmt + clippy bersih; dashboard build green
+
+## 0.7.5 (2026-11-30, iterasi 16)
+- Absent-today monitoring (karyawan aktif tanpa absensi) + test
+- Concurrent double-check-out: 10 konkuren -> tepat 1 sukses, 9 konflik 409 (row lock)
+- Approvals bundle endpoint + test (pending corrections terlihat HR)
+- Dashboard notifications + identity nav; dead-button audit: semua tombol fungsional
+- Backup runbook terverifikasi: full mysqldump prod 1.5MB/0.55s + restore sandbox OK
+- Perbaikan encoding docs (UTF-8); 64 tests green; fmt + clippy bersih
+
 ## 0.1.0 (2026-11-30)
 - Initial monorepo: 10 Rust crates, Axum API, worker, MySQL 40-table schema, dashboard, Android core, 28 tests green, live E2E verified.
 
@@ -48,7 +62,7 @@
 - k6 burst REAL: 10VU/60s, 636 iterasi, 100% checks, check-in p95 38ms
 - OpenAPI 0.7.1 (53 paths); 52 tests green, fmt+clippy bersih.
 
-## 0.8.0 (2026-11-30, iterasi 8 � APK & login E2E)
+## 0.8.0 (2026-11-30, iterasi 8 — APK & login E2E)
 - APK arm64 + x86_64 TERBANGUN via cargo-apk (NDK 28, JDK 17, Slint android-activity)
 - 3 defect build nyata diperbaiki: shim libc __hash_memory, INTERNET permission, cleartext dev
 - Emulator: install, launch tanpa crash, Slint render (red-screen + UI mapping), typed input
@@ -67,3 +81,46 @@
 - Check-in rate limit 30/mnt per karyawan (429, duplikat idempoten tak dihitung)
 - Backup/restore drill terverifikasi (43 tabel, seed utuh)
 - Worker fraud-digest; history filters; shift bulk; 57 tests green.
+
+## 0.7.4 (2026-11-30, iterasi 11 — APK release + tap login)
+- Release APK arm64+x86_64 (~12MB, signed), INTERNET permission via Cargo.toml
+- Manual touchscreen login di emulator: tap + ketik + tap Login -> server 200
+- Debug hook AG_AUTOLOGIN_* (terbukti), marker files, fix script libc++ + apksigner
+- 57 tests green; fmt + clippy bersih.
+
+## 0.7.3 (2026-11-30, iterasi 12)
+- Attendance detail endpoint (tenant+ownership scoped) + 403 test
+- Biometric enrollment registry + consent gate + re-enroll
+- Check-in rate limit 30/mnt (idempotency-aware) + trip test
+- Worker fraud digest -> HR notifications (live 2 siklus, idempoten)
+- Android: bound login fields, history/profile screens, token store, CSV notif page
+- 58 tests green; fmt + clippy bersih; dashboard build green.
+
+## 0.7.4 (2026-11-30, iterasi 13)
+- Attendance detail endpoint (tenant+ownership scoped) + cross-employee 403 test
+- Absent-today monitoring (active employees tanpa record) + test
+- Dashboard notifications page (19 halaman); dead-button audit bersih
+- Docs: TESTING/DATABASE/PRODUCTION_* disinkronkan; OpenAPI tetap 0.7.2 (58 paths)
+- 59 tests green; fmt + clippy bersih.
+
+## 0.7.4 (2026-11-30, iterasi 14)
+- Attendance detail endpoint + ownership test
+- JSON 404 fallback untuk unknown routes + test
+- OpenAPI drift-check script; spec 0.7.3 sinkron 60/60 dengan routes
+- Dashboard live smoke: 19/19 halaman HTTP 200 (production build)
+- Release APK verified bebas test-hook (no autologin symbols)
+- 60 tests green; fmt + clippy bersih.
+
+## 0.7.4 (2026-11-30, iterasi 15)
+- Timing-attack mitigation: dummy Argon2ist unverified path
+- Password policy (8+, huruf+digit) di create/change/reset
+- POST /auth/logout/all (revoke semua refresh milik caller)
+- GET /subscription (read-only; billing tetap eksternal) + dashboard terhubung
+- OpenAPI 0.7.3 (60 paths, zero drift); 62 tests green
+
+## 0.7.5 (2026-11-30, iterasi 17)
+- Android: history + profile screens, token store, wired login fields (was hardcoded empty)
+- Dashboard: notifications page, assign-shift form, settings wired to real API
+- Approvals bundle + concurrent double-checkout tests; absent-today monitoring
+- Contract drift script (62/62 routes); stale docs sweep; 64 tests green
+

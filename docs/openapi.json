@@ -2,7 +2,7 @@
  "openapi": "3.0.3",
  "info": {
   "title": "Attendance Guard API",
-  "version": "0.7.2",
+  "version": "0.7.4",
   "description": "Smart Workforce Attendance & Anti-Fraud Platform. MySQL-backed. Auth: Bearer JWT (tenant from token). Server time (UTC) authoritative."
  },
  "servers": [
@@ -693,6 +693,91 @@
     "responses": {
      "200": {
       "description": "ok"
+     }
+    }
+   }
+  },
+  "/attendance/{id}": {
+   "get": {
+    "summary": "Attendance detail with sessions, locations, fraud (tenant + ownership scoped)",
+    "responses": {
+     "200": {
+      "description": "ok"
+     },
+     "403": {
+      "description": "cross-employee"
+     },
+     "404": {
+      "description": "not found"
+     }
+    }
+   }
+  },
+  "/biometric/enroll": {
+   "post": {
+    "summary": "Enroll face template reference (consent required)",
+    "responses": {
+     "201": {
+      "description": "enrolled"
+     },
+     "400": {
+      "description": "no consent / bad key"
+     }
+    }
+   }
+  },
+  "/biometric/enrollments": {
+   "get": {
+    "summary": "Enrollment registry (HR tenant-wide, others own only)",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/approvals": {
+   "get": {
+    "summary": "HR approvals bundle (corrections, phone/device/identity changes pending)",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/fraud/investigations/{id}/review": {
+   "post": {
+    "summary": "HR clear/confirm investigation (terminal states)",
+    "responses": {
+     "200": {
+      "description": "ok"
+     },
+     "403": {
+      "description": "HR only"
+     }
+    }
+   }
+  },
+  "/auth/logout/all": {
+   "post": {
+    "summary": "Revoke all refresh tokens of the caller",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/subscription": {
+   "get": {
+    "summary": "Tenant subscription (read-only; billing external)",
+    "responses": {
+     "200": {
+      "description": "ok"
+     },
+     "404": {
+      "description": "no active subscription"
      }
     }
    }

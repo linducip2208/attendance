@@ -8,7 +8,7 @@
   `ag-worker` (skeleton tick).
 - **Migrations**: 001 (41 tables), 002 (phone OTP, password resets, risk weights, dept link,
   audit request_id, lockout, pending-correction flag), 003 (TIMESTAMP→DATETIME UTC).
-- **Dashboard**: 17 pages, `tsc` clean, `next build` green (19 routes).
+- **Dashboard**: 19 pages, `tsc` clean, `next build` green.
 - **Android**: Rust core + Slint UI + bridge contracts; `cargo check` green (host).
   No Android SDK/NDK here → APK blocked by environment.
 - **Docs**: 35+ files (this pass adds README, ENVIRONMENT_VARIABLES, TESTING_STRATEGY,

@@ -96,6 +96,36 @@ fn rid(parts: &axum::http::request::Parts) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+/// Password policy: minimum 8 chars with at least one letter and one digit.
+/// Applies to employee creation, change, and reset (bootstrap demands 12+).
+fn check_password_policy(pw: &str) -> Result<(), String> {
+    if pw.len() < 8 {
+        return Err("password too short (min 8)".into());
+    }
+    if pw.len() > 128 {
+        return Err("password too long (max 128)".into());
+    }
+    let has_letter = pw.chars().any(|c| c.is_ascii_alphabetic());
+    let has_digit = pw.chars().any(|c| c.is_ascii_digit());
+    if !(has_letter && has_digit) {
+        return Err("password must contain a letter and a digit".into());
+    }
+    Ok(())
+}
+
+/// Timing-attack mitigation: unknown emails cost the same Argon2 verification
+/// as real ones, so response time reveals nothing about account existence.
+/// The dummy hash is computed once per process.
+fn dummy_verify(password: &str) {
+    use std::sync::OnceLock;
+    static DUMMY: OnceLock<String> = OnceLock::new();
+    let h = DUMMY
+        .get_or_init(|| ag_auth::hash_password("dummy-timing-mitigation-only").unwrap_or_default());
+    if !h.is_empty() {
+        let _ = ag_auth::verify_password(password, h);
+    }
+}
+
 async fn read_json<T: serde::de::DeserializeOwned>(
     body: axum::body::Body,
 ) -> Result<T, (StatusCode, Json<serde_json::Value>)> {
@@ -383,6 +413,8 @@ async fn login(
     // without revealing existence: 401 while under the threshold, 429 after.
     let known = user.is_some();
     if !known {
+        // Same-cost Argon2 work as the known-user path: no timing oracle.
+        dummy_verify(&b.password);
         let _ = ag_db::users::record_login_attempt(&st.pool, &b.email, &ip, false).await;
         let window = (Utc::now() - chrono::Duration::minutes(15)).naive_utc();
         let fails = ag_db::users::recent_failures(&st.pool, &b.email, window)
@@ -538,7 +570,47 @@ async fn sqlx_get_user_by_id(pool: &MySqlPool, uid: u64) -> Option<ag_db::users:
 
 async fn logout(State(st): State<AppState>, Json(b): Json<RefreshReq>) -> impl IntoResponse {
     let _ = ag_db::tokens::refresh_revoke(&st.pool, &b.refresh_token).await;
-    Json(serde_json::json!({"ok":true})).into_response()
+    Json(serde_json::json!({"ok": true})).into_response()
+}
+
+/// Revokes ALL refresh tokens of the caller (all devices/sessions).
+async fn logout_all(
+    State(st): State<AppState>,
+    req: axum::http::Request<axum::body::Body>,
+) -> impl IntoResponse {
+    let (parts, _) = req.into_parts();
+    let ctx = match ctx_of(&parts) {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    let _ = ag_db::tokens::refresh_revoke_all_for_user(&st.pool, ctx.user_id).await;
+    let _ = ag_db::audit::append(
+        &st.pool,
+        ctx.tenant_id,
+        ctx.user_id,
+        "auth.logout_all",
+        "user",
+        &ctx.user_id.to_string(),
+        serde_json::json!({}),
+        rid(&parts).as_deref(),
+    )
+    .await;
+    Json(serde_json::json!({"ok": true})).into_response()
+}
+
+async fn subscription(
+    State(st): State<AppState>,
+    req: axum::http::Request<axum::body::Body>,
+) -> impl IntoResponse {
+    let (parts, _) = req.into_parts();
+    let ctx = match ctx_of(&parts) {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    match ag_db::org::subscription_of(&st.pool, ctx.tenant_id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => db_err(e).into_response(),
+    }
 }
 
 async fn change_password(
@@ -554,10 +626,10 @@ async fn change_password(
         Ok(v) => v,
         Err(e) => return e.into_response(),
     };
-    if b.new_password.len() < 8 {
+    if let Err(m) = check_password_policy(&b.new_password) {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error":"password too short (min 8)"})),
+            Json(serde_json::json!({"error":m})),
         )
             .into_response();
     }
@@ -633,10 +705,10 @@ async fn forgot_password(
 }
 
 async fn reset_password(State(st): State<AppState>, Json(b): Json<ResetReq>) -> impl IntoResponse {
-    if b.new_password.len() < 8 {
+    if let Err(m) = check_password_policy(&b.new_password) {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error":"password too short (min 8)"})),
+            Json(serde_json::json!({"error":m})),
         )
             .into_response();
     }
@@ -956,10 +1028,27 @@ async fn emp_create(
             .into_response();
     }
     // Create login user first, then linked employee; clean up on partial failure.
-    let temp_pw = b
-        .password
-        .clone()
-        .unwrap_or_else(|| Uuid::new_v4().to_string()[..12].to_string());
+    let temp_pw = match b.password.clone() {
+        Some(p) => p,
+        None => {
+            // Auto-generate until policy-compliant (uuid hex is almost always compliant).
+            let mut cand = String::new();
+            for _ in 0..10 {
+                cand = Uuid::new_v4().to_string().replace('-', "")[..12].to_string();
+                if check_password_policy(&cand).is_ok() {
+                    break;
+                }
+            }
+            cand
+        }
+    };
+    if let Err(m) = check_password_policy(&temp_pw) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error":m})),
+        )
+            .into_response();
+    }
     let hash = match ag_auth::hash_password(&temp_pw) {
         Ok(h) => h,
         Err(_) => {
@@ -1633,6 +1722,46 @@ async fn history(
             Json(serde_json::json!({"data": data, "page": page, "per_page": limit, "total": total}))
                 .into_response()
         }
+        Err(e) => db_err(e).into_response(),
+    }
+}
+
+async fn attendance_detail(
+    State(st): State<AppState>,
+    req: axum::http::Request<axum::body::Body>,
+) -> impl IntoResponse {
+    let (parts, _) = req.into_parts();
+    let ctx = match ctx_of(&parts) {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    let id = path_id(&parts);
+    // Ownership: non-HR callers may only view their own records.
+    if !ctx.role.can_manage_employees() {
+        match ag_db::attendance::owner_of(&st.pool, ctx.tenant_id, id).await {
+            Ok(Some(owner)) => {
+                match ag_db::org::emp_by_user(&st.pool, ctx.tenant_id, ctx.user_id).await {
+                    Ok(o) if o.id == owner => {}
+                    _ => {
+                        return (
+                            StatusCode::FORBIDDEN,
+                            Json(serde_json::json!({"error": "cannot view another employee"})),
+                        )
+                            .into_response()
+                    }
+                }
+            }
+            _ => {
+                return (
+                    StatusCode::NOT_FOUND,
+                    Json(serde_json::json!({"error": "not found"})),
+                )
+                    .into_response()
+            }
+        }
+    }
+    match ag_db::attendance::detail(&st.pool, ctx.tenant_id, id).await {
+        Ok(v) => Json(v).into_response(),
         Err(e) => db_err(e).into_response(),
     }
 }
@@ -2494,6 +2623,7 @@ fn build_app(st: AppState) -> Router {
         .route("/attendance/break/start", post(break_start))
         .route("/attendance/break/end", post(break_end))
         .route("/attendance/history", get(history))
+        .route("/attendance/:id", get(attendance_detail))
         .route(
             "/attendance/corrections",
             get(crud_list).post(correction_req),
@@ -2568,6 +2698,8 @@ fn build_app(st: AppState) -> Router {
         .route("/audit/logs", get(audit_list))
         .route("/audit/verify", get(audit_verify))
         .route("/auth/change-password", post(change_password))
+        .route("/auth/logout/all", post(logout_all))
+        .route("/subscription", get(subscription))
         .layer(middleware::from_fn_with_state(st.clone(), auth_mw))
         .layer(TimeoutLayer::new(Duration::from_secs(30)));
     Router::new()
@@ -2580,6 +2712,12 @@ fn build_app(st: AppState) -> Router {
         .route("/api/v1/auth/forgot-password", post(forgot_password))
         .route("/api/v1/auth/reset-password", post(reset_password))
         .nest("/api/v1", authed)
+        .fallback(|uri: axum::http::Uri| async move {
+            (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({"error": "not found", "path": uri.path().to_string()})),
+            )
+        })
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
         .layer(cors)
@@ -2793,6 +2931,28 @@ mod api_tests {
             .await
             .unwrap();
         assert!(resp.headers().contains_key("x-request-id"));
+    }
+
+    #[tokio::test]
+    async fn unknown_routes_return_json_404() {
+        let pool = test_pool().await;
+        let app = build_app(AppState {
+            pool,
+            jwt_secret: secret(),
+        });
+        let resp = app
+            .oneshot(
+                Request::get("/api/v1/does-not-exist")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert!(resp.headers().contains_key("x-request-id"));
+        let bytes = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"], "not found");
     }
 
     #[tokio::test]
@@ -4061,5 +4221,345 @@ mod api_tests {
             assert_eq!(co.status(), StatusCode::OK);
         }
         assert!(limited, "30 new check-ins/min must trip the rate guard");
+    }
+
+    #[tokio::test]
+    async fn attendance_detail_respects_ownership() {
+        let pool = test_pool().await;
+        let f = fixture(&pool, "det").await;
+        ag_db::devices::enroll(&pool, f.tenant, f.employee, "dev-det", "pk")
+            .await
+            .unwrap();
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: secret(),
+        };
+        let c = f.ctx_emp().await;
+        let r1 = do_checkin(
+            &st,
+            c.clone(),
+            f.employee,
+            "k-det-1",
+            -6.2,
+            106.8,
+            &pool,
+            f.tenant,
+            "dev-det",
+        )
+        .await;
+        assert_eq!(r1.status(), StatusCode::CREATED);
+        let (aid,): (u64,) =
+            sqlx::query_as("SELECT id FROM attendance WHERE tenant_id = ? AND employee_id = ?")
+                .bind(f.tenant)
+                .bind(f.employee)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        // Owner sees sessions + locations + fraud block.
+        let uri = format!("/api/v1/attendance/{aid}");
+        let mut rq = axum::http::Request::get(&uri)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        rq.extensions_mut().insert(Ctx(c.clone()));
+        let d = attendance_detail(State(st.clone()), rq)
+            .await
+            .into_response();
+        assert_eq!(d.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(d.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["id"], aid);
+        assert!(!v["sessions"].as_array().unwrap().is_empty());
+        // Another employee in the same tenant gets 403, not the record.
+        let eh = ag_auth::hash_password("EmpPass123!").unwrap();
+        let b_user = ag_db::users::create(&pool, f.tenant, "b-det@x.id", &eh, "Employee")
+            .await
+            .unwrap();
+        let _b =
+            ag_db::org::emp_create(&pool, f.tenant, "E-DET-B", "Bee", None, Some(b_user), None)
+                .await
+                .unwrap();
+        let other = TenantContext {
+            tenant_id: f.tenant,
+            user_id: b_user,
+            role: Role::Employee,
+        };
+        let mut rq2 = axum::http::Request::get(&uri)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        rq2.extensions_mut().insert(Ctx(other));
+        let d2 = attendance_detail(State(st), rq2).await.into_response();
+        assert_eq!(d2.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn overview_reports_absent_employees() {
+        let pool = test_pool().await;
+        let f = fixture(&pool, "abs").await;
+        ag_db::devices::enroll(&pool, f.tenant, f.employee, "dev-abs", "pk")
+            .await
+            .unwrap();
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: secret(),
+        };
+        let c = f.ctx_emp().await;
+        // One employee checks in; a second active employee never does.
+        let r = do_checkin(
+            &st,
+            c.clone(),
+            f.employee,
+            "k-abs-1",
+            -6.2,
+            106.8,
+            &pool,
+            f.tenant,
+            "dev-abs",
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let eh = ag_auth::hash_password("EmpPass123!").unwrap();
+        let b_user = ag_db::users::create(&pool, f.tenant, "b-abs@x.id", &eh, "Employee")
+            .await
+            .unwrap();
+        ag_db::org::emp_create(
+            &pool,
+            f.tenant,
+            "E-ABS-B",
+            "Absent Bee",
+            None,
+            Some(b_user),
+            None,
+        )
+        .await
+        .unwrap();
+        let mut rq = axum::http::Request::get("/api/v1/monitoring/overview")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        rq.extensions_mut().insert(Ctx(c));
+        let o = overview(State(st), rq).await.into_response();
+        assert_eq!(o.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(o.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["absent_today"], 1);
+        assert_eq!(v["absent"][0]["name"], "Absent Bee");
+    }
+
+    #[tokio::test]
+    async fn logout_all_revokes_everywhere() {
+        let pool = test_pool().await;
+        let f = fixture(&pool, "out").await;
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: secret(),
+        };
+        let r = login(
+            State(st.clone()),
+            None,
+            Json(
+                serde_json::from_value(
+                    serde_json::json!({"email": f.emp_email, "password": "EmpPass123!"}),
+                )
+                .unwrap(),
+            ),
+        )
+        .await
+        .into_response();
+        assert_eq!(r.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(r.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let rt = v["refresh_token"].as_str().unwrap().to_string();
+        let c = f.ctx_emp().await;
+        let lo = logout_all(
+            State(st.clone()),
+            authed_req("/x", c, serde_json::json!({})),
+        )
+        .await
+        .into_response();
+        assert_eq!(lo.status(), StatusCode::OK);
+        // The previously issued refresh token is dead everywhere now.
+        let r2 = refresh(State(st), Json(RefreshReq { refresh_token: rt }))
+            .await
+            .into_response();
+        assert_eq!(r2.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn subscription_read_and_password_policy() {
+        let pool = test_pool().await;
+        let f = fixture(&pool, "sub").await;
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: secret(),
+        };
+        let c = f.ctx_emp().await;
+        // No subscription row yet -> 404 (honest, not fake data).
+        let mut rq = axum::http::Request::get("/api/v1/subscription")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        rq.extensions_mut().insert(Ctx(c.clone()));
+        assert_eq!(
+            subscription(State(st.clone()), rq)
+                .await
+                .into_response()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        sqlx::query("INSERT INTO subscriptions (tenant_id, plan, seats, status) VALUES (?,?,?,?)")
+            .bind(f.tenant)
+            .bind("pro")
+            .bind(50)
+            .bind("active")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut rq2 = axum::http::Request::get("/api/v1/subscription")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        rq2.extensions_mut().insert(Ctx(c));
+        let s = subscription(State(st), rq2).await.into_response();
+        assert_eq!(s.status(), StatusCode::OK);
+        // Weak passwords are rejected everywhere with the same rule.
+        assert!(super::check_password_policy("short").is_err());
+        assert!(super::check_password_policy("alllettersnodigits").is_err());
+        assert!(super::check_password_policy("12345678").is_err());
+        assert!(super::check_password_policy("GoodPass1").is_ok());
+    }
+
+    #[tokio::test]
+    async fn approvals_bundle_lists_pending_work() {
+        let pool = test_pool().await;
+        let f = fixture(&pool, "appr").await;
+        ag_db::devices::enroll(&pool, f.tenant, f.employee, "dev-appr", "pk")
+            .await
+            .unwrap();
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: secret(),
+        };
+        let c = f.ctx_emp().await;
+        // Closed attendance + correction request => pending in bundle.
+        let (_, nonce) = ag_db::tokens::challenge_issue(
+            &pool,
+            "liveness_challenges",
+            f.tenant,
+            f.employee,
+            Some("Blink"),
+            5,
+        )
+        .await
+        .unwrap();
+        let body = serde_json::json!({
+            "employee_id": f.employee, "idempotency_key": "k-appr-1",
+            "lat": -6.2, "lon": 106.8, "accuracy_m": 8.0, "mock_indicator": false,
+            "face_score": 0.9, "challenge_nonce": nonce, "device_id": "dev-appr", "app_version": "t"});
+        let ci = check_in(State(st.clone()), authed_req("/x", c.clone(), body))
+            .await
+            .into_response();
+        assert_eq!(ci.status(), StatusCode::CREATED);
+        let (aid,): (u64,) =
+            sqlx::query_as("SELECT id FROM attendance WHERE tenant_id = ? AND employee_id = ?")
+                .bind(f.tenant)
+                .bind(f.employee)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let co = check_out(
+            State(st.clone()),
+            authed_req("/x", c.clone(), serde_json::json!({"attendance_id": aid})),
+        )
+        .await
+        .into_response();
+        assert_eq!(co.status(), StatusCode::OK);
+        let cr = correction_req(
+            State(st.clone()),
+            authed_req(
+                "/x",
+                c,
+                serde_json::json!({"attendance_id": aid, "reason": "needs review"}),
+            ),
+        )
+        .await
+        .into_response();
+        assert_eq!(cr.status(), StatusCode::CREATED);
+        let hr = TenantContext {
+            tenant_id: f.tenant,
+            user_id: 9999,
+            role: Role::HrAdmin,
+        };
+        let mut rq = axum::http::Request::get("/api/v1/approvals")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        rq.extensions_mut().insert(Ctx(hr));
+        let a = approvals(State(st), rq).await.into_response();
+        assert_eq!(a.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(a.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["pending_corrections"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn concurrent_double_checkout_single_winner() {
+        let pool = test_pool().await;
+        let f = fixture(&pool, "coc").await;
+        ag_db::devices::enroll(&pool, f.tenant, f.employee, "dev-coc", "pk")
+            .await
+            .unwrap();
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: secret(),
+        };
+        let c = f.ctx_emp().await;
+        let (_, nonce) = ag_db::tokens::challenge_issue(
+            &pool,
+            "liveness_challenges",
+            f.tenant,
+            f.employee,
+            Some("Blink"),
+            5,
+        )
+        .await
+        .unwrap();
+        let body = serde_json::json!({
+            "employee_id": f.employee, "idempotency_key": "k-coc-1",
+            "lat": -6.2, "lon": 106.8, "accuracy_m": 8.0, "mock_indicator": false,
+            "face_score": 0.9, "challenge_nonce": nonce, "device_id": "dev-coc", "app_version": "t"});
+        assert_eq!(
+            check_in(State(st.clone()), authed_req("/x", c.clone(), body))
+                .await
+                .into_response()
+                .status(),
+            StatusCode::CREATED
+        );
+        let (aid,): (u64,) =
+            sqlx::query_as("SELECT id FROM attendance WHERE tenant_id = ? AND employee_id = ?")
+                .bind(f.tenant)
+                .bind(f.employee)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        // Two concurrent check-outs of the same open session: exactly one wins.
+        let mut handles = vec![];
+        for _ in 0..10 {
+            let (sc, cc, aa) = (st.clone(), c.clone(), aid);
+            handles.push(tokio::spawn(async move {
+                check_out(
+                    State(sc),
+                    authed_req("/x", cc, serde_json::json!({"attendance_id": aa})),
+                )
+                .await
+                .into_response()
+            }));
+        }
+        let mut ok = 0;
+        let mut conflict = 0;
+        for h in handles {
+            match h.await.unwrap().status() {
+                StatusCode::OK => ok += 1,
+                StatusCode::CONFLICT => conflict += 1,
+                s => panic!("unexpected status {s}"),
+            }
+        }
+        assert_eq!(ok, 1);
+        assert_eq!(conflict, 9);
     }
 }

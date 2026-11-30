@@ -32,8 +32,11 @@ Artifacts: `target/debug/apk/ag_android-{arm64,x86_64}-fixed.apk` (~250MB debug;
 
 ## Emulator verification (x86_64 AVD, 6GB RAM — 2GB gets LMK-killed)
 - `adb install`, `am start` → process runs, Slint renders (red-screen test + real UI mapped).
-- Login E2E: result file `OK user=employee #43` + server `login_attempts` row 200.
+- Login E2E (debug autologin hook): result file `OK user=employee #43` + server `login_attempts` row 200.
+- **Manual touchscreen login on RELEASE build**: tap field → type → tap field → type →
+  tap Login → server recorded `dev@acme.id | success=1`. Same reqwest path, no test hooks.
 - Typed-text input works (screenshot glyph analysis). GPS/camera/Keystore native
   bindings remain BLOCKED (explicit in-app gating, no fake coordinates).
-- Debug keystore: local only (`C:\k6run\ag-debug.keystore`, never committed).
-- Release needs a production keystore + Play signing (not done here).
+- Release APKs: `target/release/apk/ag_android-{arm64,x86_64}-release.apk` (~12MB each,
+  signed with local debug keystore `C:\k6run\ag-debug.keystore`, never committed).
+- Release needs a production keystore + HTTPS backend + Play signing (not done here).

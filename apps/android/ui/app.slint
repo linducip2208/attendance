@@ -16,9 +16,16 @@ export component App inherits Window {
     in-out property <string> employee-name: "";
     in-out property <string> status: "Not checked in";
     in-out property <bool> online: false;
+    in-out property <string> email: "";
+    in-out property <string> password: "";
+    in-out property <string> history-text: "No data loaded.";
     callback do-login(string, string);
     callback do-check-in();
     callback do-check-out();
+    callback do-load-history();
+    callback do-go-home();
+    callback do-go-history();
+    callback do-go-profile();
 
     VerticalBox {
         padding: 24px; spacing: 12px;
@@ -26,14 +33,30 @@ export component App inherits Window {
         Text { text: "Status: " + status; }
         Text { text: online ? "Online" : "OFFLINE — attendance disabled"; color: online ? green : red; }
         if screen == "login": VerticalBox {
-            LineEdit { placeholder-text: "email"; }
-            LineEdit { placeholder-text: "password"; input-type: password; }
-            NavButton { label: "Login"; clicked => { do-login("", ""); } }
+            email-field := LineEdit { placeholder-text: "email"; text <=> root.email; }
+            LineEdit { placeholder-text: "password"; input-type: InputType.password; text <=> root.password; }
+            NavButton { label: "Login"; clicked => { do-login(root.email, root.password); } }
         }
         if screen == "home": VerticalBox {
             Text { text: "Halo, " + employee-name; font-size: 18px; }
             NavButton { label: "Check-in (GPS + Face + Liveness)"; clicked => { do-check-in(); } }
             NavButton { label: "Check-out"; clicked => { do-check-out(); } }
+            NavButton { label: "Attendance History"; clicked => { do-go-history(); } }
+            NavButton { label: "Profile"; clicked => { do-go-profile(); } }
+        }
+        if screen == "history": VerticalBox {
+            Text { text: "Attendance History"; font-size: 18px; font-weight: 700; }
+            Flickable {
+                height: 300px;
+                Text { text: history-text; wrap: word-wrap; }
+            }
+            NavButton { label: "Back"; clicked => { do-go-home(); } }
+        }
+        if screen == "profile": VerticalBox {
+            Text { text: "Profile"; font-size: 18px; font-weight: 700; }
+            Text { text: "Name: " + employee-name; }
+            Text { text: online ? "Device: online" : "Device: OFFLINE"; }
+            NavButton { label: "Back"; clicked => { do-go-home(); } }
         }
     }
 }
