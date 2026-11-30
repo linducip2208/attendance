@@ -1,6 +1,9 @@
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::{SaltString, rand_core::OsRng}};
+use argon2::{
+    password_hash::{rand_core::OsRng, SaltString},
+    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+};
 use chrono::{Duration, Utc};
-use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, thiserror::Error)]
@@ -35,10 +38,18 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
         Ok(p) => p,
         Err(_) => return false,
     };
-    Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok()
+    Argon2::default()
+        .verify_password(password.as_bytes(), &parsed)
+        .is_ok()
 }
 
-pub fn issue_jwt(user_id: u64, tenant_id: u64, role: &str, secret: &[u8], ttl_min: i64) -> Result<String, AuthError> {
+pub fn issue_jwt(
+    user_id: u64,
+    tenant_id: u64,
+    role: &str,
+    secret: &[u8],
+    ttl_min: i64,
+) -> Result<String, AuthError> {
     let claims = Claims {
         sub: user_id,
         tenant_id,
@@ -46,13 +57,21 @@ pub fn issue_jwt(user_id: u64, tenant_id: u64, role: &str, secret: &[u8], ttl_mi
         exp: (Utc::now() + Duration::minutes(ttl_min)).timestamp(),
         jti: uuid::Uuid::new_v4().to_string(),
     };
-    encode(&Header::default(), &claims, &EncodingKey::from_secret(secret))
-        .map_err(|e| AuthError::Token(e.to_string()))
+    encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(secret),
+    )
+    .map_err(|e| AuthError::Token(e.to_string()))
 }
 
 pub fn verify_jwt(token: &str, secret: &[u8]) -> Result<Claims, AuthError> {
-    let data = decode::<Claims>(token, &DecodingKey::from_secret(secret), &Validation::default())
-        .map_err(|e| AuthError::Token(e.to_string()))?;
+    let data = decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(secret),
+        &Validation::default(),
+    )
+    .map_err(|e| AuthError::Token(e.to_string()))?;
     if data.claims.exp < Utc::now().timestamp() {
         return Err(AuthError::Expired);
     }

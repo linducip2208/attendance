@@ -27,3 +27,43 @@
 - Employee PUT/activate/deactivate real + 1 API test (RBAC, cross-tenant block)
 - OpenAPI 0.5.0 (38 paths); dashboard 17 halaman, tsc bersih, next build sukses
 - E2E: PUT/deactivate/activate/departments/rules OK; 41 tests green.
+
+## 0.6.1 (2026-11-30, iterasi 6)
+- Impossible-travel server-side (fix sebelumnya vs UTC) + guard anti double check-in (409, split-session diizinkan pasca-checkout)
+- Shift assignment engine + conflict 409 + daftar per karyawan
+- Worker retention purge nyata (6 job SQL, exit bila tanpa DB)
+- Dashboard search (attendance/employees); OpenAPI 0.6.1 (48 paths)
+- E2E: assign/dup/list + double-checkin-block terverifikasi live; 46 tests green.
+
+## 0.7.0 (2026-11-30, iterasi 7)
+- Impossible-travel + anti double-check-in + shift bulk atomic + history filters
+- Device change-request lifecycle (enroll-new -> request -> HR approve revokes old)
+- Worker purge nyata; dashboard search; Slint build.rs compile + instantiation test
+- Burst live 20/20 (avg 14.3ms p95 23.8ms); OpenAPI 0.7.0 (51 paths); 49 tests green.
+
+## 0.8.0 (2026-11-30, iterasi 8)
+- Identity-change request/review (allow-list fields, audit old/new, role tak tersentuh)
+- Status PendingCorrection eksplisit: migrasi 004, parkir terminal records, restore on decision, transisi diblokir
+- History filters server-side (?employee/state/from/to) + allow-list anti-SQLi
+- k6 burst REAL: 10VU/60s, 636 iterasi, 100% checks, check-in p95 38ms
+- OpenAPI 0.7.1 (53 paths); 52 tests green, fmt+clippy bersih.
+
+## 0.8.0 (2026-11-30, iterasi 8 — APK & login E2E)
+- APK arm64 + x86_64 TERBANGUN via cargo-apk (NDK 28, JDK 17, Slint android-activity)
+- 3 defect build nyata diperbaiki: shim libc __hash_memory, INTERNET permission, cleartext dev
+- Emulator: install, launch tanpa crash, Slint render (red-screen + UI mapping), typed input
+- LOGIN E2E DARI PERANGKAT: OK user=employee #43 + server 200 + audit row
+- Identity-change workflow; PendingCorrection eksplisit (migrasi 004); history filters
+- OpenAPI 0.7.1 (53 paths); 52 tests green, fmt + clippy bersih.
+
+## 0.7.2 (2026-11-30, iterasi 9)
+- Shift bulk all-or-nothing + device change-request approve/reject + history filters
+- Worker: retention purges + fraud digest ke HR (teruji live 2 siklus)
+- Phone OTP, reports, notifications, digest: integration tests hijau
+- Dashboard identity page + nav (18 pages); OpenAPI 0.7.2 (55 paths); 55 tests green.
+
+## 0.7.3 (2026-11-30, iterasi 10)
+- Biometric enrollment registry (consent wajib, S3-key validation) + endpoint
+- Check-in rate limit 30/mnt per karyawan (429, duplikat idempoten tak dihitung)
+- Backup/restore drill terverifikasi (43 tabel, seed utuh)
+- Worker fraud-digest; history filters; shift bulk; 57 tests green.

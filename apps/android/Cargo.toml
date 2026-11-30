@@ -6,8 +6,26 @@ edition = "2021"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-chrono = { version = "0.4" }
+chrono = "0.4"
+slint = { version = "1.19.1", features = ["backend-android-activity-06"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots"] }
+tokio = { version = "1", features = ["rt", "macros"] }
 
 [lib]
 name = "ag_android"
 crate-type = ["cdylib", "rlib"]
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[package.metadata.android]
+package = "id.attendance.guard"
+name = "Attendance Guard"
+
+# DEV-ONLY: emulator talks to the host over plain HTTP (10.0.2.2).
+# Release builds MUST use https:// and drop this entire table.
+[package.metadata.android.application]
+uses_cleartext_traffic = true
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"

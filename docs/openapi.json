@@ -2,8 +2,8 @@
  "openapi": "3.0.3",
  "info": {
   "title": "Attendance Guard API",
-  "version": "0.5.0",
-  "description": "Smart Workforce Attendance & Anti-Fraud Platform. Auth: Bearer JWT (tenant derived from token, never from client). Server time (UTC) is authoritative."
+  "version": "0.7.2",
+  "description": "Smart Workforce Attendance & Anti-Fraud Platform. MySQL-backed. Auth: Bearer JWT (tenant from token). Server time (UTC) authoritative."
  },
  "servers": [
   {
@@ -490,7 +490,14 @@
    "get": {
     "responses": {
      "200": {
-      "description": "branch list"
+      "description": "ok"
+     }
+    }
+   },
+   "post": {
+    "responses": {
+     "201": {
+      "description": "created"
      }
     }
    }
@@ -507,6 +514,185 @@
     "responses": {
      "201": {
       "description": "created"
+     }
+    }
+   }
+  },
+  "/auth/change-password": {
+   "post": {
+    "summary": "Authed password change (revokes all refresh)",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/devices/attest": {
+   "post": {
+    "summary": "Record attestation evidence (verdict warning until Play verified)",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/devices/{id}/revoke": {
+   "post": {
+    "summary": "HR revokes device binding",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/employees/{id}/phone/request": {
+   "post": {
+    "summary": "Open phone change + issue hashed OTP",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/employees/phone/verify": {
+   "post": {
+    "summary": "Verify OTP and apply phone change",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/attendance/corrections/{id}/review": {
+   "post": {
+    "summary": "HR approve (restores parked state) / reject",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/notifications/{id}/read": {
+   "post": {
+    "summary": "Mark own notification read",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/audit/verify": {
+   "get": {
+    "summary": "HR verifies audit hash chain",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/shifts/assign": {
+   "post": {
+    "summary": "HR assigns one shift (conflict-safe)",
+    "responses": {
+     "201": {
+      "description": "created"
+     },
+     "409": {
+      "description": "already booked"
+     }
+    }
+   }
+  },
+  "/employees/{id}/shifts": {
+   "get": {
+    "summary": "Shift assignments (HR or self)",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/shifts/assign/bulk": {
+   "post": {
+    "summary": "HR bulk shift assignment (all-or-nothing, max 500)",
+    "responses": {
+     "201": {
+      "description": "inserted"
+     },
+     "409": {
+      "description": "conflict, nothing inserted"
+     }
+    }
+   }
+  },
+  "/devices/change-request": {
+   "post": {
+    "summary": "Open device change (new device must be enrolled)",
+    "responses": {
+     "201": {
+      "description": "pending"
+     }
+    }
+   }
+  },
+  "/devices/change-requests/{id}/review": {
+   "post": {
+    "summary": "HR approve (revokes old) / reject",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/identity-changes": {
+   "post": {
+    "summary": "Request identity change (allow-listed fields; HR approval required)",
+    "responses": {
+     "201": {
+      "description": "pending"
+     },
+     "400": {
+      "description": "field not changeable"
+     }
+    }
+   }
+  },
+  "/identity-changes/{id}/review": {
+   "post": {
+    "summary": "HR approve (applies + audits old/new) / reject",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/reports/employee": {
+   "get": {
+    "summary": "Per-employee totals with avg risk",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/reports/attendance": {
+   "get": {
+    "summary": "Tenant attendance history alias",
+    "responses": {
+     "200": {
+      "description": "ok"
      }
     }
    }

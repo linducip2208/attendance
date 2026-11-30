@@ -21,7 +21,7 @@ pub enum StorageError {
 /// Selfie evidence goes to S3-compatible storage, NEVER MySQL BLOB.
 pub fn validate_selfie(content_type: &str, size_bytes: u64) -> Result<(), StorageError> {
     match content_type {
-        "image/jpeg" | "image/webp" => {},
+        "image/jpeg" | "image/webp" => {}
         other => return Err(StorageError::ContentType(other.into())),
     }
     if size_bytes > 5 * 1024 * 1024 {

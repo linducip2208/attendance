@@ -20,7 +20,10 @@ impl LivenessAction {
     pub fn random() -> Self {
         // deterministic rotation is fine server-side; nonce provides unpredictability
         use std::time::{SystemTime, UNIX_EPOCH};
-        let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
         match n % 4 {
             0 => Self::Blink,
             1 => Self::TurnLeft,
@@ -69,7 +72,11 @@ pub fn verify_similarity(score: f32, threshold: f32) -> Result<(), BioError> {
     }
 }
 
-pub fn challenge_valid(ch: &LivenessChallenge, nonce: &str, now: chrono::DateTime<chrono::Utc>) -> Result<(), BioError> {
+pub fn challenge_valid(
+    ch: &LivenessChallenge,
+    nonce: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(), BioError> {
     if now > ch.expires_at {
         return Err(BioError::Expired);
     }
@@ -97,8 +104,17 @@ mod tests {
             expires_at: Utc::now() + Duration::minutes(2),
         };
         assert!(challenge_valid(&ch, "n123", Utc::now()).is_ok());
-        assert_eq!(challenge_valid(&ch, "wrong", Utc::now()), Err(BioError::Replay));
-        let expired = LivenessChallenge { expires_at: Utc::now() - Duration::minutes(1), ..ch };
-        assert_eq!(challenge_valid(&expired, "n123", Utc::now()), Err(BioError::Expired));
+        assert_eq!(
+            challenge_valid(&ch, "wrong", Utc::now()),
+            Err(BioError::Replay)
+        );
+        let expired = LivenessChallenge {
+            expires_at: Utc::now() - Duration::minutes(1),
+            ..ch
+        };
+        assert_eq!(
+            challenge_valid(&expired, "n123", Utc::now()),
+            Err(BioError::Expired)
+        );
     }
 }

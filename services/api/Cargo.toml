@@ -13,15 +13,18 @@ uuid = { version = "1", features = ["v4", "serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.5", features = ["trace", "cors", "request-id"] }
+tower-http = { version = "0.5", features = ["trace", "cors", "request-id", "timeout"] }
+base64 = "0.22"
 thiserror = "2"
 sqlx = { version = "0.8", features = ["mysql", "runtime-tokio", "chrono", "uuid", "bigdecimal"] }
 ag-common = { path = "../../crates/common" }
 ag-auth = { path = "../../crates/auth" }
 ag-attendance = { path = "../../crates/attendance" }
-ag-antifraud = { path = "../../crates/antifraud" }
-ag-location = { path = "../../crates/location" }
 ag-biometric = { path = "../../crates/biometric" }
 ag-device = { path = "../../crates/device" }
-ag-audit = { path = "../../crates/audit" }
-ag-storage = { path = "../../crates/storage" }
+ag-location = { path = "../../crates/location" }
+ag-db = { path = "../../crates/db" }
+
+[dev-dependencies]
+rand_core = { version = "0.6", features = ["getrandom"] }
+p256 = { version = "0.13", features = ["ecdsa"] }

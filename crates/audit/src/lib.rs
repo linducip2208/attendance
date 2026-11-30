@@ -16,7 +16,15 @@ pub struct AuditEvent {
     pub hash: String,
 }
 
-pub fn hash_event(prev: &str, tenant_id: u64, actor: u64, action: &str, entity: &str, entity_id: &str, at: &DateTime<Utc>) -> String {
+pub fn hash_event(
+    prev: &str,
+    tenant_id: u64,
+    actor: u64,
+    action: &str,
+    entity: &str,
+    entity_id: &str,
+    at: &DateTime<Utc>,
+) -> String {
     // Simple FNV-1a demo chain (production: SHA-256 + HSM-backed key + DB immutability grants).
     // Hash chain aids tamper-EVIDENCE, never tamper-PROOF by itself.
     let mut h: u64 = 0xcbf29ce484222325;
@@ -37,7 +45,9 @@ pub fn new_event(
     prev_hash: &str,
 ) -> AuditEvent {
     let at = Utc::now();
-    let hash = hash_event(prev_hash, tenant_id, actor_id, action, entity, entity_id, &at);
+    let hash = hash_event(
+        prev_hash, tenant_id, actor_id, action, entity, entity_id, &at,
+    );
     AuditEvent {
         id: Uuid::new_v4().to_string(),
         tenant_id,
@@ -58,7 +68,15 @@ pub fn verify_chain(events: &[AuditEvent]) -> bool {
         if e.prev_hash != prev {
             return false;
         }
-        let recomputed = hash_event(&e.prev_hash, e.tenant_id, e.actor_id, &e.action, &e.entity, &e.entity_id, &e.at);
+        let recomputed = hash_event(
+            &e.prev_hash,
+            e.tenant_id,
+            e.actor_id,
+            &e.action,
+            &e.entity,
+            &e.entity_id,
+            &e.at,
+        );
         if recomputed != e.hash {
             return false;
         }
@@ -73,8 +91,24 @@ mod tests {
     use serde_json::json;
     #[test]
     fn chain_verifies_and_detects_tamper() {
-        let e1 = new_event(1, 1, "employee.created", "employee", "7", json!({}), "GENESIS");
-        let e2 = new_event(1, 1, "attendance.checkin", "attendance", "a1", json!({}), &e1.hash.clone());
+        let e1 = new_event(
+            1,
+            1,
+            "employee.created",
+            "employee",
+            "7",
+            json!({}),
+            "GENESIS",
+        );
+        let e2 = new_event(
+            1,
+            1,
+            "attendance.checkin",
+            "attendance",
+            "a1",
+            json!({}),
+            &e1.hash.clone(),
+        );
         assert!(verify_chain(&[e1.clone(), e2.clone()]));
         let mut bad = e2.clone();
         bad.action = "attendance.forged".into();

@@ -20,6 +20,21 @@ pub enum Role {
 }
 
 impl Role {
+    /// Strict parsing: unknown role strings are REJECTED, never silently
+    /// downgraded to Employee (which would mask privilege bugs).
+    pub fn parse(s: &str) -> Option<Role> {
+        match s {
+            "SuperAdmin" => Some(Role::SuperAdmin),
+            "CompanyOwner" => Some(Role::CompanyOwner),
+            "CompanyAdmin" => Some(Role::CompanyAdmin),
+            "HrAdmin" => Some(Role::HrAdmin),
+            "AttendanceManager" => Some(Role::AttendanceManager),
+            "BranchManager" => Some(Role::BranchManager),
+            "Supervisor" => Some(Role::Supervisor),
+            "Employee" => Some(Role::Employee),
+            _ => None,
+        }
+    }
     pub fn can_manage_employees(&self) -> bool {
         matches!(
             self,
@@ -61,7 +76,9 @@ pub enum AppError {
 pub fn enforce_tenant(resource_tenant: u64, ctx: &TenantContext) -> Result<(), AppError> {
     // NEVER trust tenant_id from client: caller must pass ctx derived from JWT.
     if resource_tenant != ctx.tenant_id {
-        return Err(AppError::Forbidden("cross-tenant access denied (IDOR blocked)".into()));
+        return Err(AppError::Forbidden(
+            "cross-tenant access denied (IDOR blocked)".into(),
+        ));
     }
     Ok(())
 }
@@ -70,8 +87,20 @@ pub fn enforce_tenant(resource_tenant: u64, ctx: &TenantContext) -> Result<(), A
 mod tests {
     use super::*;
     #[test]
+    fn unknown_roles_never_silently_downgraded() {
+        assert_eq!(Role::parse("Employee"), Some(Role::Employee));
+        assert_eq!(Role::parse("SuperAdmin"), Some(Role::SuperAdmin));
+        assert_eq!(Role::parse("Root"), None);
+        assert_eq!(Role::parse(""), None);
+        assert_eq!(Role::parse("employee"), None); // case-sensitive
+    }
+    #[test]
     fn tenant_isolation_blocks_cross_access() {
-        let ctx = TenantContext { tenant_id: 1, user_id: 9, role: Role::Employee };
+        let ctx = TenantContext {
+            tenant_id: 1,
+            user_id: 9,
+            role: Role::Employee,
+        };
         assert!(enforce_tenant(1, &ctx).is_ok());
         assert!(enforce_tenant(2, &ctx).is_err());
     }

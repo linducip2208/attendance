@@ -1,0 +1,60 @@
+-- ATTENDANCE GUARD — migration 003: TIMESTAMP -> DATETIME (UTC-explicit).
+--
+-- RATIONALE (production correctness, not cosmetics):
+-- 1. The application writes UTC explicitly (Utc::now().naive_utc()) and reads
+--    it back as chrono::NaiveDateTime. MySQL TIMESTAMP columns silently
+--    convert to/from the session time_zone on write/read, so a misconfigured
+--    session shifts every stored time. DATETIME stores the value verbatim.
+-- 2. sqlx 0.8 decodes TIMESTAMP and DATETIME into different Rust types;
+--    unifying on DATETIME keeps one timestamp representation end-to-end.
+-- 3. DATETIME avoids the 2038 TIMESTAMP overflow for long-lived audit data.
+-- All values are preserved (MODIFY converts in place). Timezone rule stays:
+-- store UTC, render Asia/Jakarta (WIB) at the edges.
+USE attendance_guard;
+
+ALTER TABLE attendance MODIFY check_in_at DATETIME NULL;
+ALTER TABLE attendance MODIFY check_out_at DATETIME NULL;
+ALTER TABLE attendance MODIFY server_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE attendance_approvals MODIFY decided_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE attendance_challenges MODIFY expires_at DATETIME NOT NULL;
+ALTER TABLE attendance_corrections MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE attendance_evidence MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE attendance_rules MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE attendance_sessions MODIFY `at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE audit_logs MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE biometric_enrollments MODIFY consent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE biometric_enrollments MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE biometric_verifications MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE break_records MODIFY break_start DATETIME NULL;
+ALTER TABLE break_records MODIFY break_end DATETIME NULL;
+ALTER TABLE device_attestations MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE device_change_requests MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE device_public_keys MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE employee_devices MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE employee_identity MODIFY enrollment_at DATETIME NULL;
+ALTER TABLE employees MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE employees MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+ALTER TABLE fraud_events MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE fraud_investigations MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+ALTER TABLE fraud_scores MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE identity_change_requests MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE liveness_challenges MODIFY expires_at DATETIME NOT NULL;
+ALTER TABLE login_attempts MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE notifications MODIFY read_at DATETIME NULL;
+ALTER TABLE notifications MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE password_reset_tokens MODIFY expires_at DATETIME NOT NULL;
+ALTER TABLE password_reset_tokens MODIFY used_at DATETIME NULL;
+ALTER TABLE password_reset_tokens MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE phone_change_requests MODIFY expires_at DATETIME NULL;
+ALTER TABLE phone_change_requests MODIFY verified_at DATETIME NULL;
+ALTER TABLE phone_change_requests MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE platform_users MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE platform_users MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+ALTER TABLE refresh_tokens MODIFY expires_at DATETIME NOT NULL;
+ALTER TABLE refresh_tokens MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE risk_weights MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+ALTER TABLE security_events MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE tenants MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE tenants MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+ALTER TABLE users MODIFY locked_until DATETIME NULL;
+ALTER TABLE users MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;

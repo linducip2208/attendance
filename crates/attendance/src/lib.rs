@@ -7,6 +7,11 @@ pub enum AttendanceState {
     OnBreak,
     CheckedOut,
     Incomplete,
+    /// Terminal record parked while a correction is adjudicated. No
+    /// attendance action is legal from here — resolve the correction first.
+    /// Only entered from terminal states; open sessions keep their state
+    /// (plus the pending-correction flag) so nobody is stranded mid-shift.
+    PendingCorrection,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,18 +25,38 @@ pub enum AttendanceEvent {
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum TransitionError {
     #[error("illegal transition from {from:?} with {event:?}")]
-    Illegal { from: AttendanceState, event: AttendanceEvent },
+    Illegal {
+        from: AttendanceState,
+        event: AttendanceEvent,
+    },
     #[error("duplicate detected: idempotency key already used")]
     Duplicate,
 }
 
-pub fn next_state(from: Option<AttendanceState>, event: AttendanceEvent) -> Result<AttendanceState, TransitionError> {
+pub fn next_state(
+    from: Option<AttendanceState>,
+    event: AttendanceEvent,
+) -> Result<AttendanceState, TransitionError> {
     match (from, event) {
         (None, AttendanceEvent::CheckIn) => Ok(AttendanceState::CheckedIn),
-        (Some(AttendanceState::CheckedIn), AttendanceEvent::BreakStart) => Ok(AttendanceState::OnBreak),
-        (Some(AttendanceState::CheckedIn), AttendanceEvent::CheckOut) => Ok(AttendanceState::CheckedOut),
-        (Some(AttendanceState::OnBreak), AttendanceEvent::BreakEnd) => Ok(AttendanceState::CheckedIn),
-        (None, _) => Err(TransitionError::Illegal { from: AttendanceState::Incomplete, event }),
+        (Some(AttendanceState::CheckedIn), AttendanceEvent::BreakStart) => {
+            Ok(AttendanceState::OnBreak)
+        }
+        (Some(AttendanceState::CheckedIn), AttendanceEvent::CheckOut) => {
+            Ok(AttendanceState::CheckedOut)
+        }
+        (Some(AttendanceState::OnBreak), AttendanceEvent::BreakEnd) => {
+            Ok(AttendanceState::CheckedIn)
+        }
+        // A record under correction review accepts no attendance actions.
+        (Some(AttendanceState::PendingCorrection), e) => Err(TransitionError::Illegal {
+            from: AttendanceState::PendingCorrection,
+            event: e,
+        }),
+        (None, _) => Err(TransitionError::Illegal {
+            from: AttendanceState::Incomplete,
+            event,
+        }),
         (Some(s), e) => Err(TransitionError::Illegal { from: s, event: e }),
     }
 }
@@ -82,6 +107,17 @@ mod tests {
         assert!(next_state(None, AttendanceEvent::CheckOut).is_err());
         assert!(next_state(Some(AttendanceState::CheckedOut), AttendanceEvent::CheckIn).is_err());
         assert!(next_state(Some(AttendanceState::OnBreak), AttendanceEvent::CheckOut).is_err());
+        // PendingCorrection accepts no attendance actions at all.
+        assert!(next_state(
+            Some(AttendanceState::PendingCorrection),
+            AttendanceEvent::CheckOut
+        )
+        .is_err());
+        assert!(next_state(
+            Some(AttendanceState::PendingCorrection),
+            AttendanceEvent::BreakStart
+        )
+        .is_err());
     }
     #[test]
     fn duplicate_and_concurrency_guard_concept() {
@@ -92,7 +128,10 @@ mod tests {
     }
     #[test]
     fn late_policy() {
-        let p = LatePolicy { shift_start_minutes: 8 * 60, grace_minutes: 15 };
+        let p = LatePolicy {
+            shift_start_minutes: 8 * 60,
+            grace_minutes: 15,
+        };
         assert_eq!(p.evaluate(8 * 60 + 10), ("ON_TIME", 0));
         assert_eq!(p.evaluate(8 * 60 + 30), ("LATE", 30));
     }

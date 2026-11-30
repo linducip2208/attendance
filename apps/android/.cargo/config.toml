@@ -1,0 +1,14 @@
+# Android-only linker flags (read when cargo runs under apps/android/).
+# Statically-linked C++ objects (Skia et al. via Slint) reference NDK libc++
+# symbols; without an explicit DT_NEEDED the loader falls back to the
+# device's OLD system libc++ and dies with "cannot locate symbol".
+# Forcing -lc++_shared emits the DT_NEEDED so the bundled copy (injected by
+# scripts/fix_apk_libcxx.py) is used. Host builds are unaffected.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-lc++_shared"]
+
+[target.armv7-linux-androideabi]
+rustflags = ["-C", "link-arg=-lc++_shared"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-lc++_shared"]

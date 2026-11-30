@@ -47,7 +47,7 @@ export default function Home() {
       </header>
       <div style={{ padding: 32, maxWidth: 1000, margin: '0 auto' }}>
         <nav style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-          {['attendance', 'employees', 'monitoring', 'devices', 'branches', 'geofences', 'shifts', 'departments', 'schedules', 'rules', 'investigations', 'corrections', 'fraud', 'reports', 'audit', 'settings'].map((p) => (
+          {['attendance', 'employees', 'monitoring', 'devices', 'branches', 'geofences', 'shifts', 'departments', 'schedules', 'rules', 'investigations', 'corrections', 'identity', 'fraud', 'reports', 'audit', 'settings'].map((p) => (
             <a key={p} href={`/${p}`} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '8px 14px', textDecoration: 'none', color: '#1d4ed8' }}>{p}</a>
           ))}
         </nav>
@@ -57,7 +57,7 @@ export default function Home() {
             <input value={email} onChange={(e) => setEmail(e.target.value)} style={{ padding: 8, width: 280 }} />
             <button onClick={login} style={{ marginLeft: 8, background: '#1d4ed8', color: '#fff', border: 0, padding: '9px 18px', borderRadius: 8 }}>Login</button>
             {err && <p style={{ color: '#dc2626' }}>{err}</p>}
-            <p style={{ color: '#6b7280' }}>Demo: owner@acme.id / hr@acme.id / emp@acme.id · password: password123</p>
+            <p style={{ color: '#6b7280' }}>Use your provisioned account. First install: set BOOTSTRAP_* in the backend .env, then change the password after login.</p>
           </div>
         ) : (
           <>

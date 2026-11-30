@@ -25,7 +25,11 @@ impl Default for RiskConfig {
         weights.insert("DEVICE_INTEGRITY_FAILURE".into(), 20);
         weights.insert("REPEATED_EVIDENCE".into(), 20);
         weights.insert("DEVICE_SHARING".into(), 25);
-        Self { weights, review_threshold: 40, reject_threshold: 75 }
+        Self {
+            weights,
+            review_threshold: 40,
+            reject_threshold: 75,
+        }
     }
 }
 
@@ -72,8 +76,16 @@ mod tests {
     fn mock_plus_face_triggers_review_or_reject() {
         let cfg = RiskConfig::default();
         let sigs = vec![
-            Signal { code: "MOCK_LOCATION", weight: 30, present: true },
-            Signal { code: "FACE_MISMATCH", weight: 35, present: true },
+            Signal {
+                code: "MOCK_LOCATION",
+                weight: 30,
+                present: true,
+            },
+            Signal {
+                code: "FACE_MISMATCH",
+                weight: 35,
+                present: true,
+            },
         ];
         let (s, reasons, v) = score(&sigs, &cfg);
         assert_eq!(s, 65);
@@ -84,9 +96,21 @@ mod tests {
     fn high_risk_rejected() {
         let cfg = RiskConfig::default();
         let sigs = vec![
-            Signal { code: "MOCK_LOCATION", weight: 30, present: true },
-            Signal { code: "FACE_MISMATCH", weight: 35, present: true },
-            Signal { code: "LIVENESS_FAILURE", weight: 30, present: true },
+            Signal {
+                code: "MOCK_LOCATION",
+                weight: 30,
+                present: true,
+            },
+            Signal {
+                code: "FACE_MISMATCH",
+                weight: 35,
+                present: true,
+            },
+            Signal {
+                code: "LIVENESS_FAILURE",
+                weight: 30,
+                present: true,
+            },
         ];
         let (_, _, v) = score(&sigs, &cfg);
         assert_eq!(v, Verdict::Rejected);
@@ -95,7 +119,11 @@ mod tests {
     fn score_is_not_final_proof() {
         // risk score is advisory; HR decision required for REVIEW_REQUIRED/REJECTED
         let cfg = RiskConfig::default();
-        let sigs = vec![Signal { code: "MOCK_LOCATION", weight: 30, present: true }];
+        let sigs = vec![Signal {
+            code: "MOCK_LOCATION",
+            weight: 30,
+            present: true,
+        }];
         let (_, _, v) = score(&sigs, &cfg);
         assert_eq!(v, Verdict::Warning); // warning only, no auto-accusation
     }
