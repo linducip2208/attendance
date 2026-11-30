@@ -1,0 +1,39 @@
+// Attendance Guard — Android Slint UI (native, bukan WebView).
+// Build: Slint LSP + `cargo ndk` + Android Studio; Rust core di src/lib.rs.
+import { Button, LineEdit, ListView, VerticalBox, HorizontalBox } from "std-widgets.slint";
+
+component NavButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    height: 44px; background: #1d4ed8; border-radius: 8px;
+    TouchArea { clicked => { root.clicked(); } }
+    Text { text: label; color: white; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+export component App inherits Window {
+    title: "Attendance Guard";
+    in-out property <string> screen: "splash";
+    in-out property <string> employee-name: "";
+    in-out property <string> status: "Not checked in";
+    in-out property <bool> online: false;
+    callback do-login(string, string);
+    callback do-check-in();
+    callback do-check-out();
+
+    VerticalBox {
+        padding: 24px; spacing: 12px;
+        Text { text: "Attendance Guard"; font-size: 24px; font-weight: 700; color: #1d4ed8; }
+        Text { text: "Status: " + status; }
+        Text { text: online ? "Online" : "OFFLINE — attendance disabled"; color: online ? green : red; }
+        if screen == "login": VerticalBox {
+            LineEdit { placeholder-text: "email"; }
+            LineEdit { placeholder-text: "password"; input-type: password; }
+            NavButton { label: "Login"; clicked => { do-login("", ""); } }
+        }
+        if screen == "home": VerticalBox {
+            Text { text: "Halo, " + employee-name; font-size: 18px; }
+            NavButton { label: "Check-in (GPS + Face + Liveness)"; clicked => { do-check-in(); } }
+            NavButton { label: "Check-out"; clicked => { do-check-out(); } }
+        }
+    }
+}

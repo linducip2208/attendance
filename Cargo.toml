@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/common",
+  "crates/auth",
+  "crates/attendance",
+  "crates/antifraud",
+  "crates/location",
+  "crates/biometric",
+  "crates/device",
+  "crates/audit",
+  "crates/storage",
+  "services/api",
+  "services/worker",
+  "apps/android",
+]

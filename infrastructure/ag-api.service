@@ -1,0 +1,12 @@
+[Unit]
+Description=Attendance Guard API
+After=network.target mysql.service
+
+[Service]
+EnvironmentFile=/etc/attendance-guard/env
+ExecStart=/usr/local/bin/ag-api
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

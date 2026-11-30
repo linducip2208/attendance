@@ -1,0 +1,10 @@
+# CHANGELOG
+
+## 0.1.0 (2026-11-30)
+- Initial monorepo: 10 Rust crates, Axum API, worker, MySQL 40-table schema, dashboard, Android core, 28 tests green, live E2E verified.
+
+## 0.2.0 (2026-11-30, iterasi 2)
+- Attendance lifecycle penuh (challenge/check-in/break/check-out + idempotency + 5 API tests baru, total 33 green)
+- Employees CRUD, devices enroll/challenge/verify + sharing guard, geofences/shifts/rules/corrections/investigations CRUD, fraud review, reports, live monitoring
+- MySQL pool connect opsional (fallback in-memory), systemd unit, dashboard 3 halaman baru, Slint UI Android
+- E2E full-flow terverifikasi live dengan DATABASE_URL MySQL.

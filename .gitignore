@@ -1,0 +1,11 @@
+/target/
+**/target/
+node_modules/
+apps/dashboard/.next/
+apps/dashboard/out/
+.env
+*.log
+.DS_Store
+Thumbs.db
+*.apk
+*.aab
