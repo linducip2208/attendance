@@ -404,6 +404,42 @@ async fn emp_get(State(st): State<AppState>, req: axum::http::Request<axum::body
         _ => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"not found"}))).into_response(),
     }
 }
+async fn emp_update(State(st): State<AppState>, req: axum::http::Request<axum::body::Body>) -> impl IntoResponse {
+    let (parts, body) = req.into_parts();
+    let ctx = match ctx_of(&parts) { Ok(c) => c, Err(e) => return e.into_response() };
+    if let Err(e) = Guard_hr(&ctx) { return e.into_response(); }
+    let b: EmployeeUpsert = match read_json(body).await { Ok(v) => v, Err(e) => return e.into_response() };
+    // :id may be "/employees/10" or "/employees/10/activate" (suffix stripped)
+    let id: u64 = parts.uri.path().split('/').filter_map(|s| s.parse::<u64>().ok()).next().unwrap_or(0);
+    let mut mem = st.mem.write().await;
+    let out = match mem.employees.get_mut(&id) {
+        Some(r) if r["tenant_id"] == ctx.tenant_id => {
+            if let Some(n) = b.official_name { r["official_name"] = n.into(); }
+            if let Some(p) = b.registered_phone { r["registered_phone"] = p.into(); }
+            if let Some(s) = b.status { r["status"] = s.into(); }
+            r.clone()
+        }
+        _ => return (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"not found"}))).into_response(),
+    };
+    mem.audit.push(serde_json::json!({"action":"employee.updated","tenant":ctx.tenant_id,"by":ctx.user_id,"id":id}));
+    Json(out).into_response()
+}
+async fn emp_status(State(st): State<AppState>, req: axum::http::Request<axum::body::Body>, status: &'static str) -> impl IntoResponse {
+    let (parts, _) = req.into_parts();
+    let ctx = match ctx_of(&parts) { Ok(c) => c, Err(e) => return e.into_response() };
+    if let Err(e) = Guard_hr(&ctx) { return e.into_response(); }
+    let id: u64 = parts.uri.path().split('/').filter_map(|s| s.parse::<u64>().ok()).next().unwrap_or(0);
+    let mut mem = st.mem.write().await;
+    let out = match mem.employees.get_mut(&id) {
+        Some(r) if r["tenant_id"] == ctx.tenant_id => {
+            r["status"] = status.into();
+            r.clone()
+        }
+        _ => return (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"not found"}))).into_response(),
+    };
+    mem.audit.push(serde_json::json!({"action":format!("employee.{status}"),"tenant":ctx.tenant_id,"by":ctx.user_id,"id":id}));
+    Json(out).into_response()
+}
 
 // ---- devices ----
 async fn dev_enroll(State(st): State<AppState>, req: axum::http::Request<axum::body::Body>) -> impl IntoResponse {
@@ -622,9 +658,9 @@ fn build_app(st: AppState) -> Router {
         .route("/devices/challenge", post(dev_challenge))
         .route("/devices/verify", post(dev_verify))
         .route("/employees", get(emp_list).post(emp_create))
-        .route("/employees/:id", get(emp_get).put(emp_create))
-        .route("/employees/:id/activate", post(stub_ok))
-        .route("/employees/:id/deactivate", post(stub_ok))
+        .route("/employees/:id", get(emp_get).put(emp_update))
+        .route("/employees/:id/activate", post(|st: State<AppState>, req: axum::http::Request<axum::body::Body>| async move { emp_status(st, req, "active").await.into_response() }))
+        .route("/employees/:id/deactivate", post(|st: State<AppState>, req: axum::http::Request<axum::body::Body>| async move { emp_status(st, req, "inactive").await.into_response() }))
         .route("/monitoring/overview", get(overview))
         .route("/monitoring/live", get(live))
         .route("/monitoring/branches", get(crud_list))
@@ -757,13 +793,32 @@ mod api_tests {
         assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
     #[tokio::test]
-    async fn device_sharing_blocked() {
-        let st = AppState::for_tests();
+    async fn device_sharing_blocked() {        let st = AppState::for_tests();
         let hr = tctx(1, 1, Role::HrAdmin);
         let e1 = dev_enroll(State(st.clone()), authed_req("/d", hr.clone(), serde_json::json!({"employee_id":1,"device_id":"shared-dev","public_key":"pk1"}))).await.into_response();
         assert_eq!(e1.status(), StatusCode::CREATED);
         let e2 = dev_enroll(State(st.clone()), authed_req("/d", hr, serde_json::json!({"employee_id":2,"device_id":"shared-dev","public_key":"pk2"}))).await.into_response();
         assert_eq!(e2.status(), StatusCode::CONFLICT);
+    }
+    #[tokio::test]
+    async fn employee_update_and_deactivate() {
+        let st = AppState::new(); // seeded employees 10/11 in tenant 1
+        let hr = tctx(1, 1, Role::HrAdmin);
+        let upd = emp_update(State(st.clone()), authed_req("/employees/10", hr.clone(), serde_json::json!({"official_name":"Budi Updated"}))).await.into_response();
+        assert_eq!(upd.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(upd.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["official_name"], "Budi Updated");
+        let de = emp_status(State(st.clone()), authed_req("/employees/10/deactivate", hr.clone(), serde_json::json!({})), "inactive").await.into_response();
+        assert_eq!(de.status(), StatusCode::OK);
+        // employee role cannot update
+        let emp = tctx(1, 10, Role::Employee);
+        let denied = emp_update(State(st.clone()), authed_req("/employees/10", emp, serde_json::json!({"official_name":"Hacker"}))).await.into_response();
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        // cross-tenant update blocked
+        let other = tctx(999, 1, Role::HrAdmin);
+        let x = emp_update(State(st.clone()), authed_req("/employees/10", other, serde_json::json!({"official_name":"X"}))).await.into_response();
+        assert_eq!(x.status(), StatusCode::NOT_FOUND);
     }
     #[tokio::test]
     async fn refresh_rotation_detects_reuse() {
