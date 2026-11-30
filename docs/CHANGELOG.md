@@ -8,3 +8,10 @@
 - Employees CRUD, devices enroll/challenge/verify + sharing guard, geofences/shifts/rules/corrections/investigations CRUD, fraud review, reports, live monitoring
 - MySQL pool connect opsional (fallback in-memory), systemd unit, dashboard 3 halaman baru, Slint UI Android
 - E2E full-flow terverifikasi live dengan DATABASE_URL MySQL.
+
+## 0.3.0 (2026-11-30, iterasi 3)
+- Auth hardening: refresh rotation + reuse detection, logout revoke, forgot/reset (anti-enumeration), login rate-limit 5/5min + audit
+- OpenAPI 0.3.0 (docs/openapi.json, disajikan di /api/v1/openapi.json)
+- Pagination di history/live; MySQL integration test real (sandbox, 39 tests green)
+- Dashboard 9 halaman + nav; Android bridge contracts (tested)
+- E2E terverifikasi: refresh replay 401, brute-force 429, pagination.

@@ -1,7 +1,6 @@
-# IMPLEMENTATION PROGRESS (checkpoint 2026-11-30, iterasi 2)
+# IMPLEMENTATION PROGRESS (checkpoint 2026-11-30, iterasi 3)
 
-33 tests green (cargo test --workspace, 0 failed).
-Live E2E full-flow OK (port 18082, DATABASE_URL MySQL): login HrAdmin; check-in 201 risk 0; break start OnBreak; break end CheckedIn; check-out CheckedOut; employees=2; device enroll OK; geofence id 101; live=1; report present=1; MySQL pool connect OK.
-Selesai: API 40+ endpoint (attendance lifecycle penuh, employees, devices, geofences/shifts/rules, fraud review, corrections, reports, monitoring, audit).
-Dashboard: overview + attendance + employees + fraud pages. Android: Rust core + Slint UI (ui/app.slint) + online-gate.
-Sisa BLOCKED_EXTERNAL: model biometrik real, kunci Play Integrity, kredensial S3, build APK (butuh Android SDK), k6 burst + uji perangkat fisik.
+39 tests green (cargo test --workspace). Termasuk: 8 API tests + MySQL integration test REAL (sandbox attendance_guard_test: migrasi diterapkan, >=40 tabel, seed tenant, uq_att, refresh UNIQUE).
+Live E2E (port 18083): login OK; OpenAPI 0.3.0 tersaji; refresh rotation OK + replay 401; brute-force attempt ke-6 -> 429; pagination history OK.
+Selesai iterasi 3: refresh rotation (delete-on-use), logout revoke, forgot/reset anti-enumeration, rate-limit login 5/5min, pagination live/history, docs/openapi.json + endpoint, 5 halaman dashboard baru (monitoring/devices/reports/audit/geofences + nav), Android bridge.rs (attestation/GPS precheck, tested).
+Sisa BLOCKED_EXTERNAL: model biometrik real, kunci Play Integrity, kredensial SMTP/S3, build APK (Android SDK), k6 burst + uji perangkat fisik.

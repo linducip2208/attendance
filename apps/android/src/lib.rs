@@ -1,5 +1,6 @@
 //! Android business logic (Rust core for Slint UI + JNI bridge).
 //! Online-only enforcement lives HERE and server-side: never mark success offline.
+pub mod bridge;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -46,6 +46,11 @@ export default function Home() {
         <span style={{ opacity: 0.8 }}>Online-only SaaS · WIB default</span>
       </header>
       <div style={{ padding: 32, maxWidth: 1000, margin: '0 auto' }}>
+        <nav style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
+          {['attendance', 'employees', 'monitoring', 'devices', 'geofences', 'fraud', 'reports', 'audit'].map((p) => (
+            <a key={p} href={`/${p}`} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '8px 14px', textDecoration: 'none', color: '#1d4ed8' }}>{p}</a>
+          ))}
+        </nav>
         {!token ? (
           <div style={{ background: '#fff', padding: 24, borderRadius: 12, border: '1px solid #e5e7eb' }}>
             <h3>Sign in</h3>
