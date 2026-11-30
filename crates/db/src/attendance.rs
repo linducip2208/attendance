@@ -947,11 +947,81 @@ pub async fn report_daily(pool: &MySqlPool, tenant_id: u64, day: NaiveDate) -> D
     let (susp,): (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM attendance WHERE tenant_id = ? AND work_date = ? AND risk_score >= 40")
         .bind(tenant_id).bind(day).fetch_one(pool).await?;
+    let late = late_arrivals(pool, tenant_id, day)
+        .await
+        .unwrap_or_default();
     Ok(serde_json::json!({
         "date": day.to_string(), "tenant_id": tenant_id,
         "by_state": m, "suspicious": susp,
         "total": m.values().sum::<i64>(),
+        "late_count": late.len(),
+        "late": late,
     }))
+}
+
+/// Late arrivals: first check-in of the day vs assigned shift start + grace.
+/// Times stored UTC; comparison in the tenant's timezone (WIB default).
+/// Employees without an assigned shift are skipped (no rule to judge by).
+pub async fn late_arrivals(
+    pool: &MySqlPool,
+    tenant_id: u64,
+    day: NaiveDate,
+) -> DbResult<Vec<Value>> {
+    use chrono::Timelike;
+    let tzname: Option<(String,)> = sqlx::query_as("SELECT timezone FROM tenants WHERE id = ?")
+        .bind(tenant_id)
+        .fetch_optional(pool)
+        .await?;
+    let tz: chrono_tz::Tz = tzname
+        .map(|(s,)| s)
+        .as_deref()
+        .unwrap_or("Asia/Jakarta")
+        .parse()
+        .unwrap_or(chrono_tz::Asia::Jakarta);
+    let grace: Option<(i32,)> = sqlx::query_as(
+        "SELECT grace_minutes FROM attendance_rules WHERE tenant_id = ? ORDER BY id LIMIT 1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await?;
+    let grace = grace.map(|(g,)| g).unwrap_or(15) as i64;
+    let rows = sqlx::query(
+        "SELECT a.employee_id, e.employee_code, a.check_in_at, s.start_min, s.overnight
+         FROM attendance a
+         JOIN employee_shifts es ON es.tenant_id = a.tenant_id AND es.employee_id = a.employee_id AND es.work_date = a.work_date
+         JOIN shifts s ON s.id = es.shift_id AND s.tenant_id = a.tenant_id
+         JOIN employees e ON e.id = a.employee_id AND e.tenant_id = a.tenant_id
+         WHERE a.tenant_id = ? AND a.work_date = ? AND a.check_in_at IS NOT NULL
+         ORDER BY a.employee_id")
+        .bind(tenant_id).bind(day).fetch_all(pool).await?;
+    let mut out = Vec::new();
+    for r in rows {
+        let emp: u64 = r.try_get("employee_id")?;
+        let code: Option<String> = r.try_get("employee_code").unwrap_or(None);
+        let at: chrono::NaiveDateTime = r.try_get("check_in_at")?;
+        let start: i32 = r.try_get("start_min")?;
+        let overnight: bool = r
+            .try_get::<i8, _>("overnight")
+            .map(|v| v != 0)
+            .unwrap_or(false);
+        let local = at.and_utc().with_timezone(&tz);
+        let mut mins = local.hour() as i64 * 60 + local.minute() as i64;
+        // Overnight shifts (e.g. 22:00-06:00): a check-in after midnight belongs
+        // to the previous evening's window, so lift it past 24:00 instead of
+        // reporting it as "early". Only when clearly the tail (>12h gap).
+        if overnight && mins < start as i64 - 720 {
+            mins += 1440;
+        }
+        let late_by = mins - (start as i64) - grace;
+        if late_by > 0 {
+            out.push(serde_json::json!({
+                "employee_id": emp, "employee_code": code,
+                "checked_in_at": at.to_string(), "shift_start_min": start,
+                "overnight": overnight, "late_by_min": late_by,
+            }));
+        }
+    }
+    Ok(out)
 }
 
 pub async fn report_monthly(

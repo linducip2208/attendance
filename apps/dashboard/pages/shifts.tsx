@@ -29,11 +29,24 @@ export default function Shifts() {
   const [shiftId, setShiftId] = useState('');
   const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
   const [msg, setMsg] = useState('');
+  const [bulk, setBulk] = useState('');
+  const [bulkMsg, setBulkMsg] = useState('');
   async function assign() {
     setMsg('');
     const r = await fetch(`${API}/api/v1/shifts/assign`, { method: 'POST', headers: auth(), body: JSON.stringify({ employee_id: Number(empId), shift_id: Number(shiftId), work_date: day }) });
     const j = await r.json();
     setMsg(r.ok ? `Assigned (id ${j.id})` : `Failed: ${j.error || r.status} (same employee+date twice is blocked)`);
+  }
+  async function assignBulk() {
+    setBulkMsg('');
+    const items = bulk.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [e, s, d] = l.split(/[,\s]+/);
+      return { employee_id: Number(e), shift_id: Number(s), work_date: d };
+    });
+    if (!items.length) return setBulkMsg('Isi dulu: satu baris "employee_id,shift_id,YYYY-MM-DD".');
+    const r = await fetch(`${API}/api/v1/shifts/assign/bulk`, { method: 'POST', headers: auth(), body: JSON.stringify({ items }) });
+    const j = await r.json();
+    setBulkMsg(r.ok ? `Bulk OK: ${j.inserted} rows` : `Bulk gagal (all-or-nothing): ${j.error || r.status}`);
   }
   return (<>
     <Crud title="Shifts" path="shifts" hint="Shift definitions feed the rule engine (grace period, overnight)." />
@@ -45,6 +58,12 @@ export default function Shifts() {
         <input value={shiftId} onChange={(e: any) => setShiftId(e.target.value)} placeholder="Shift ID (# above)" style={{ padding: 8, width: 150, marginLeft: 8 }} />
         <input value={day} onChange={(e: any) => setDay(e.target.value)} placeholder="YYYY-MM-DD" style={{ padding: 8, width: 140, marginLeft: 8 }} />
         <button onClick={assign} style={{ marginLeft: 8, background: '#1d4ed8', color: '#fff', border: 0, padding: '9px 18px', borderRadius: 8 }}>Assign</button>
+      </div>
+      <h2 style={{ marginTop: 24 }}>Bulk assign (all-or-nothing)</h2>
+      {bulkMsg && <p>{bulkMsg}</p>}
+      <div>
+        <textarea value={bulk} onChange={(e: any) => setBulk(e.target.value)} placeholder={'1 baris = employee_id,shift_id,YYYY-MM-DD'} rows={5} style={{ padding: 8, width: 340, fontFamily: 'monospace' }} />
+        <br /><button onClick={assignBulk} style={{ marginTop: 8, background: '#047857', color: '#fff', border: 0, padding: '9px 18px', borderRadius: 8 }}>Assign bulk</button>
       </div>
     </div>
   </>);

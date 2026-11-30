@@ -4562,4 +4562,132 @@ mod api_tests {
         assert_eq!(ok, 1);
         assert_eq!(conflict, 9);
     }
+
+    #[tokio::test]
+    async fn late_arrivals_use_shift_and_wib() {
+        let pool = test_pool().await;
+        let f = fixture(&pool, "late").await;
+        // Shift 08:00, default grace 15m. Check-in at 02:00 UTC = 09:00 WIB.
+        let sid = ag_db::org::named_create(
+            &pool,
+            f.tenant,
+            "shifts",
+            "Pagi",
+            &serde_json::json!({"start_min": 480, "end_min": 1020}),
+        )
+        .await
+        .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let today = chrono::Utc::now().date_naive();
+        ag_db::org::shift_assign(&pool, f.tenant, f.employee, sid, today)
+            .await
+            .unwrap();
+        let checkin = today.and_hms_opt(2, 0, 0).unwrap();
+        sqlx::query("INSERT INTO attendance (tenant_id, employee_id, work_date, idempotency_key, state, check_in_at, server_time, risk_score, verdict)
+            VALUES (?,?,?,?, 'CheckedIn', ?,?,?, 'Pass')")
+            .bind(f.tenant).bind(f.employee).bind(today).bind("k-late-1")
+            .bind(checkin).bind(checkin).bind(0i32)
+            .execute(&pool).await.unwrap();
+        let late = ag_db::attendance::late_arrivals(&pool, f.tenant, today)
+            .await
+            .unwrap();
+        assert_eq!(late.len(), 1);
+        // 09:00 WIB - 08:00 shift - 15 grace = 45 minutes late.
+        assert_eq!(late[0]["late_by_min"], 45);
+        // On-time check-ins are excluded: another employee at 00:30 UTC (07:30 WIB).
+        let eh = ag_auth::hash_password("EmpPass123!").unwrap();
+        let bu = ag_db::users::create(&pool, f.tenant, "b-late@x.id", &eh, "Employee")
+            .await
+            .unwrap();
+        let be = ag_db::org::emp_create(&pool, f.tenant, "E-LATE-B", "Early", None, Some(bu), None)
+            .await
+            .unwrap();
+        ag_db::org::shift_assign(&pool, f.tenant, be, sid, today)
+            .await
+            .unwrap();
+        let early = today.and_hms_opt(0, 30, 0).unwrap();
+        sqlx::query("INSERT INTO attendance (tenant_id, employee_id, work_date, idempotency_key, state, check_in_at, server_time, risk_score, verdict)
+            VALUES (?,?,?,?, 'CheckedIn', ?,?, ?, 'Pass')")
+            .bind(f.tenant).bind(be).bind(today).bind("k-late-2")
+            .bind(early).bind(early).bind(0i32)
+            .execute(&pool).await.unwrap();
+        let late2 = ag_db::attendance::late_arrivals(&pool, f.tenant, today)
+            .await
+            .unwrap();
+        assert_eq!(late2.len(), 1, "07:30 WIB is within grace");
+        // And the daily report surfaces the count.
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: secret(),
+        };
+        let hr = TenantContext {
+            tenant_id: f.tenant,
+            user_id: 9999,
+            role: Role::HrAdmin,
+        };
+        let mut rq = axum::http::Request::get(format!("/api/v1/reports/daily?date={today}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        rq.extensions_mut().insert(Ctx(hr));
+        let r = report_daily(State(st), rq).await.into_response();
+        assert_eq!(r.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(r.into_body(), 65536).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["late_count"], 1);
+    }
+
+    #[tokio::test]
+    async fn late_arrivals_handles_overnight_shifts() {
+        let pool = test_pool().await;
+        let f = fixture(&pool, "nite").await;
+        // Night shift 22:00-06:00 (overnight). WIB = UTC+7.
+        let sid = ag_db::org::named_create(
+            &pool,
+            f.tenant,
+            "shifts",
+            "Malam",
+            &serde_json::json!({"start_min": 1320, "end_min": 1800, "overnight": true}),
+        )
+        .await
+        .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let today = chrono::Utc::now().date_naive();
+        // Employee A: checks in 16:45 UTC = 23:45 WIB -> 90 min late.
+        let ea = ag_db::org::emp_create(&pool, f.tenant, "E-NITE-A", "Night A", None, None, None)
+            .await
+            .unwrap();
+        ag_db::org::shift_assign(&pool, f.tenant, ea, sid, today)
+            .await
+            .unwrap();
+        let ci_a = today.and_hms_opt(16, 45, 0).unwrap();
+        sqlx::query("INSERT INTO attendance (tenant_id, employee_id, work_date, idempotency_key, state, check_in_at, server_time, risk_score, verdict) VALUES (?,?,?,?, 'CheckedIn', ?,?, 0, 'Pass')")
+            .bind(f.tenant).bind(ea).bind(today).bind("k-nite-a").bind(ci_a).bind(ci_a).execute(&pool).await.unwrap();
+        // Employee B: checks in 18:30 UTC = 01:30 WIB next day (tail of the night shift, not "early").
+        let eb = ag_db::org::emp_create(&pool, f.tenant, "E-NITE-B", "Night B", None, None, None)
+            .await
+            .unwrap();
+        ag_db::org::shift_assign(&pool, f.tenant, eb, sid, today)
+            .await
+            .unwrap();
+        let ci_b = today.and_hms_opt(18, 30, 0).unwrap();
+        sqlx::query("INSERT INTO attendance (tenant_id, employee_id, work_date, idempotency_key, state, check_in_at, server_time, risk_score, verdict) VALUES (?,?,?,?, 'CheckedIn', ?,?, 0, 'Pass')")
+            .bind(f.tenant).bind(eb).bind(today).bind("k-nite-b").bind(ci_b).bind(ci_b).execute(&pool).await.unwrap();
+        let late = ag_db::attendance::late_arrivals(&pool, f.tenant, today)
+            .await
+            .unwrap();
+        assert_eq!(late.len(), 2);
+        let by_emp: std::collections::HashMap<u64, i64> = late
+            .iter()
+            .map(|v| {
+                (
+                    v["employee_id"].as_u64().unwrap(),
+                    v["late_by_min"].as_i64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(by_emp[&ea], 90);
+        assert_eq!(by_emp[&eb], 195);
+    }
 }

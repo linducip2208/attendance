@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 0.7.10 (2026-11-30, iterasi 22)
+- Dashboard shifts: bulk assign UI (textarea, all-or-nothing, pakai endpoint /bulk)
+- k6 burst diperbaiki jujur: pacing realistis + counter rate_limited_correct; hasil 10VU/40s: 170 iter, 100% checks, p95 18ms, 20x 429 yang benar (limiter bekerja)
+- Temuan: tanpa pacing, 10VU/20s hanya 71% checkin (61x 429) — bukti limiter 30/mnt bekerja, bukan bug
+- Koreksi H: konflik double-booking memang dicegah (UNIQUE + 409 + test)
+- Operasional: server binary via Start-Process (survive antar-panggilan); 1 emulator ekstra dimatikan (hemat ~2.6GB); k6 via Start-Process redirect
+- 66 tests (31/31 ag-api re-verified); fmt clean; dashboard tsc + build green (20 halaman)
+
+## 0.7.9 (2026-11-30, iterasi 21)
+- Late-arrival overnight shift (22:00-06:00 wrap tengah malam, WIB) + test
+- Dashboard phone-change page (/phone, OTP request/verify + audit) — 20 halaman
+- Dashboard reports: SVG bar chart by-state dari data riil (tanpa lib eksternal)
+- k6 burst parametrik (USERS env, seed -Count) untuk skala menengah 30 VU
+- 66 tests green; fmt + clippy bersih; dashboard tsc + build green
+
+## 0.7.8 (2026-11-30, iterasi 20)
+- Late arrivals di laporan harian (shift + grace + zona waktu tenant, WIB) + test
+- History E2E di emulator terverifikasi penuh: HISTORY_ROWS lines=2 (data riil)
+- Android auto-fetch on navigate (perbaikan: fetch tak terpanggil sebelumnya)
+- Dashboard shifts: assign form; notifications page sudah live-tested
+- 65 tests green; fmt + clippy bersih; dashboard build green
+
 ## 0.7.7 (2026-11-30, iterasi 19)
 - Attendance detail endpoint (tenant+ownership scoped, 403 vs 404 tepat) + test
 - Biometric enrollment registry (consent wajib, S3-key validation) + test

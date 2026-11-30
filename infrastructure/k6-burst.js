@@ -9,9 +9,10 @@ import { check, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 
 const BASE = __ENV.API || 'http://127.0.0.1:8080';
-const NUSERS = 10;
+const NUSERS = parseInt(__ENV.USERS || '10', 10);
 const duplicateHits = new Counter('duplicate_hits');
 const rejectedFraud = new Counter('rejected_fraud');
+const rateLimited = new Counter('rate_limited_correct');
 const checkinTime = new Trend('checkin_latency_ms');
 
 export const options = {
@@ -69,6 +70,7 @@ export default function () {
   // the API derives identity from auth, body employee_id optional.
   const emp = null;
   let r = checkin(ctx, emp, `k6:${__VU}:${__ITER}:${Date.now()}`);
+  if (r.status === 429) { rateLimited.add(1); sleep(2); return; }
   const ok = check(r, { 'checkin accepted': (x) => x.status === 201 || x.status === 200 });
   if (!ok) { sleep(0.5); return; }
   if (r.status === 200) duplicateHits.add(1);
@@ -80,5 +82,5 @@ export default function () {
   if (r.status === 200) duplicateHits.add(1);
   if (r.status === 422) rejectedFraud.add(1);
   if (r.json('attendance_id')) checkout(ctx, r.json('attendance_id'));
-  sleep(0.2);
+  sleep(1.5);
 }
