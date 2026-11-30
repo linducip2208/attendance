@@ -44,7 +44,10 @@ struct Mem {
     employees: HashMap<u64, serde_json::Value>,
     devices: HashMap<String, serde_json::Value>,
     geofences: HashMap<u64, serde_json::Value>,
+    branches: HashMap<u64, serde_json::Value>,
+    departments: HashMap<u64, serde_json::Value>,
     shifts: HashMap<u64, serde_json::Value>,
+    schedules: HashMap<u64, serde_json::Value>,
     rules: HashMap<u64, serde_json::Value>,
     corrections: HashMap<u64, serde_json::Value>,
     investigations: HashMap<u64, serde_json::Value>,
@@ -518,6 +521,9 @@ async fn crud_list(State(st): State<AppState>, req: axum::http::Request<axum::bo
     let mem = st.mem.read().await;
     let pick = |m: &HashMap<u64, serde_json::Value>| -> Vec<serde_json::Value> { m.values().cloned().collect() };
     let data = if path.contains("geofence") { pick(&mem.geofences) }
+        else if path.contains("branches") { pick(&mem.branches) }
+        else if path.contains("department") { pick(&mem.departments) }
+        else if path.contains("schedules") { pick(&mem.schedules) }
         else if path.contains("shift") { pick(&mem.shifts) }
         else if path.contains("rule") { pick(&mem.rules) }
         else if path.contains("correction") { pick(&mem.corrections) }
@@ -538,6 +544,9 @@ async fn crud_create(State(st): State<AppState>, req: axum::http::Request<axum::
     rec["id"] = id.into();
     rec["tenant_id"] = ctx.tenant_id.into();
     if path.contains("geofence") { mem.geofences.insert(id, rec.clone()); }
+    else if path.contains("branches") { mem.branches.insert(id, rec.clone()); }
+    else if path.contains("department") { mem.departments.insert(id, rec.clone()); }
+    else if path.contains("schedules") { mem.schedules.insert(id, rec.clone()); }
     else if path.contains("shift") { mem.shifts.insert(id, rec.clone()); }
     else if path.contains("rule") { mem.rules.insert(id, rec.clone()); }
     else if path.contains("correction") { mem.corrections.insert(id, rec.clone()); }
@@ -579,6 +588,24 @@ async fn stub_ok() -> impl IntoResponse {
 
 // ================= Router =================
 fn build_app(st: AppState) -> Router {
+    // Prod CORS: dashboard origins only (dev default; extend via env in prod).
+    // Preflight + Bearer (Authorization) allowed so the Next.js dashboard works.
+    let cors = CorsLayer::new()
+        .allow_origin([
+            axum::http::HeaderValue::from_static("http://localhost:3000"),
+            axum::http::HeaderValue::from_static("http://127.0.0.1:3000"),
+        ])
+        .allow_methods([
+            axum::http::Method::GET,
+            axum::http::Method::POST,
+            axum::http::Method::PUT,
+            axum::http::Method::DELETE,
+            axum::http::Method::OPTIONS,
+        ])
+        .allow_headers([
+            axum::http::header::AUTHORIZATION,
+            axum::http::header::CONTENT_TYPE,
+        ]);
     let authed = Router::new()
         .route("/attendance/challenge", post(attendance_challenge))
         .route("/attendance/check-in", post(check_in))
@@ -600,7 +627,9 @@ fn build_app(st: AppState) -> Router {
         .route("/employees/:id/deactivate", post(stub_ok))
         .route("/monitoring/overview", get(overview))
         .route("/monitoring/live", get(live))
-        .route("/monitoring/branches", get(stub_ok))
+        .route("/monitoring/branches", get(crud_list))
+        .route("/branches", get(crud_list).post(crud_create))
+        .route("/departments", get(crud_list).post(crud_create))
         .route("/fraud/events", get(fraud_list))
         .route("/fraud/investigations", get(crud_list).post(crud_create))
         .route("/fraud/investigations/:id/review", post(review_investigation))
@@ -613,7 +642,7 @@ fn build_app(st: AppState) -> Router {
         .route("/schedules", get(crud_list).post(crud_create))
         .route("/rules", get(crud_list).post(crud_create))
         .route("/approvals", get(crud_list).post(crud_create))
-        .route("/notifications", get(crud_list))
+        .route("/notifications", get(crud_list).post(crud_create))
         .route("/audit/logs", get(audit_list))
         .layer(middleware::from_fn_with_state(st.clone(), auth_mw));
     Router::new()
@@ -626,8 +655,16 @@ fn build_app(st: AppState) -> Router {
         .route("/api/v1/auth/forgot-password", post(forgot_password))
         .route("/api/v1/auth/reset-password", post(reset_password))
         .nest("/api/v1", authed)
+        .layer(PropagateRequestIdLayer::x_request_id())
+        .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid::default()))
+        .layer(cors)
         .with_state(st)
 }
+
+use tower_http::{
+    cors::CorsLayer,
+    request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
+};
 
 #[tokio::main]
 async fn main() {
@@ -661,6 +698,7 @@ fn _keep_extractors(_: Query<Pagination>, _: Path<u64>, _: GenericJson) {}
 mod api_tests {
     use super::*;
     use axum::http::Request;
+    use tower::ServiceExt;
 
     fn authed_req(uri: &str, ctx: TenantContext, body: serde_json::Value) -> axum::http::Request<axum::body::Body> {
         let mut r = Request::post(uri).header("content-type", "application/json").body(axum::body::Body::from(body.to_string())).unwrap();
@@ -672,6 +710,15 @@ mod api_tests {
     async fn health_ok() {
         let j = health().await;
         assert_eq!(j.0["service"], "ag-api");
+    }
+    #[tokio::test]
+    async fn request_id_present_on_responses() {
+        let app = build_app(AppState::for_tests());
+        let resp = app
+            .oneshot(Request::get("/health").body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert!(resp.headers().contains_key("x-request-id"), "every response must carry a request ID");
     }
     #[tokio::test]
     async fn protected_requires_token() {

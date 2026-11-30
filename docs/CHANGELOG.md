@@ -15,3 +15,10 @@
 - Pagination di history/live; MySQL integration test real (sandbox, 39 tests green)
 - Dashboard 9 halaman + nav; Android bridge contracts (tested)
 - E2E terverifikasi: refresh replay 401, brute-force 429, pagination.
+
+## 0.4.0 (2026-11-30, iterasi 4)
+- Request-ID di semua respons + CORS dashboard-only; diuji (unit oneshot + live header check)
+- CRUD branches/departments/schedules, notifications POST, /monitoring/branches live
+- Dashboard 13 halaman (investigation center + review, corrections, shifts, branches)
+- Profil burst k6 (ramp 50->200 VU, idempotency + duplicate + fraud counters)
+- E2E: branch/shift/investigation-review/notification OK; 40 tests green.

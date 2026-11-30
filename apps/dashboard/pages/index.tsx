@@ -47,7 +47,7 @@ export default function Home() {
       </header>
       <div style={{ padding: 32, maxWidth: 1000, margin: '0 auto' }}>
         <nav style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-          {['attendance', 'employees', 'monitoring', 'devices', 'geofences', 'fraud', 'reports', 'audit'].map((p) => (
+          {['attendance', 'employees', 'monitoring', 'devices', 'branches', 'geofences', 'shifts', 'investigations', 'corrections', 'fraud', 'reports', 'audit'].map((p) => (
             <a key={p} href={`/${p}`} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '8px 14px', textDecoration: 'none', color: '#1d4ed8' }}>{p}</a>
           ))}
         </nav>
