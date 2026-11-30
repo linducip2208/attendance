@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 0.7.7 (2026-11-30, iterasi 19)
+- Attendance detail endpoint (tenant+ownership scoped, 403 vs 404 tepat) + test
+- Biometric enrollment registry (consent wajib, S3-key validation) + test
+- Check-in rate limit 30/mnt (429, idempoten tak dihitung) + trip test
+- Worker fraud-digest → notifikasi HR (idempoten) + live 2 siklus
+- Phone OTP E2E (salah/benar/replay), reports, notifications + digest tests
+- Dashboard: notifications page, assign-shift UI, settings terhubung API
+- Android: history/profile screens + token store; auto-fetch on navigate; HISTORY_ROWS lines=2 E2E
+- 64 tests green; fmt + clippy bersih; dashboard build green; OpenAPI 0.7.4 (62/62)
+
 ## 0.7.6 (2026-11-30, iterasi 18)
 - Android: history + profile screens, token store, bound login fields (was hardcoded empty)
 - History E2E on emulator: HISTORY_OK bytes=26 (real API data) + marker-file proof

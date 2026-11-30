@@ -223,17 +223,15 @@ fn android_main(app: slint::android::AndroidApp) {
                 Some(t) => rt.block_on(api_history(&api_base(), &t)),
                 None => Err("not signed in".to_string()),
             };
-            #[cfg(target_os = "android")]
-            {
-                let summary = match &out {
-                    Ok(txt) => format!("HISTORY_OK bytes={}", txt.len()),
-                    Err(e) => format!("HISTORY_ERR {e}"),
-                };
-                let _ = std::fs::write(
-                    "/data/data/id.attendance.guard/files/history_result.txt",
-                    summary,
-                );
-            }
+            // Diagnostic breadcrumb: row count reaching the UI layer.
+            let summary = match &out {
+                Ok(txt) => format!("HISTORY_ROWS lines={}", txt.lines().count()),
+                Err(e) => format!("HISTORY_ERR {e}"),
+            };
+            let _ = std::fs::write(
+                "/data/data/id.attendance.guard/files/history_result.txt",
+                &summary,
+            );
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui.upgrade() {
                     match out {
