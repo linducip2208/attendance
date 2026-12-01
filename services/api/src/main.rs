@@ -5,7 +5,7 @@ use ag_attendance::AttendanceEvent;
 use ag_common::{Role, TenantContext};
 use axum::{
     extract::{ConnectInfo, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::IntoResponse,
     routing::{get, post},
@@ -94,6 +94,28 @@ fn rid(parts: &axum::http::request::Parts) -> Option<String> {
         .get("x-request-id")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string())
+}
+
+/// Security headers on every response (defense in depth; HSTS is honored
+/// once TLS terminates in front of this service).
+async fn sec_headers(req: axum::http::Request<axum::body::Body>, next: Next) -> impl IntoResponse {
+    let mut res = next.run(req).await.into_response();
+    let h = res.headers_mut();
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    h.insert(
+        "permissions-policy",
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(self)"),
+    );
+    h.insert(
+        "strict-transport-security",
+        HeaderValue::from_static("max-age=63072000; includeSubDomains"),
+    );
+    res
 }
 
 /// Password policy: minimum 8 chars with at least one letter and one digit.
@@ -396,6 +418,32 @@ async fn ready(State(st): State<AppState>) -> impl IntoResponse {
                 .into_response()
         }
     }
+}
+
+/// Prometheus-text operational metrics (public, like /health and /ready:
+/// uptime, build version, DB pool gauges — no tenant data).
+async fn metrics(State(st): State<AppState>) -> impl IntoResponse {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static T0: OnceLock<Instant> = OnceLock::new();
+    let up = T0.get_or_init(Instant::now).elapsed().as_secs();
+    let body = format!(
+        "# HELP ag_uptime_seconds Seconds since process start.\n\
+         # TYPE ag_uptime_seconds counter\n\
+         ag_uptime_seconds {up}\n\
+         # HELP ag_version_info Build version (value is always 1).\n\
+         # TYPE ag_version_info gauge\n\
+         ag_version_info{{version=\"0.7.4\"}} 1\n\
+         # HELP ag_db_pool_size Configured max DB connections.\n\
+         # TYPE ag_db_pool_size gauge\n\
+         ag_db_pool_size {}\n\
+         # HELP ag_db_pool_idle Currently idle DB connections.\n\
+         # TYPE ag_db_pool_idle gauge\n\
+         ag_db_pool_idle {}\n",
+        st.pool.options().get_max_connections(),
+        st.pool.num_idle(),
+    );
+    ([("content-type", "text/plain; version=0.0.4")], body).into_response()
 }
 
 async fn login(
@@ -2705,6 +2753,7 @@ fn build_app(st: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
+        .route("/metrics", get(metrics))
         .route("/api/v1/openapi.json", get(openapi_spec))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/refresh", post(refresh))
@@ -2720,6 +2769,7 @@ fn build_app(st: AppState) -> Router {
         })
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .layer(middleware::from_fn(sec_headers))
         .layer(cors)
         .with_state(st)
 }
@@ -2931,6 +2981,60 @@ mod api_tests {
             .await
             .unwrap();
         assert!(resp.headers().contains_key("x-request-id"));
+    }
+
+    #[tokio::test]
+    async fn security_headers_present_on_responses() {
+        let pool = test_pool().await;
+        let app = build_app(AppState {
+            pool,
+            jwt_secret: secret(),
+        });
+        for uri in ["/health", "/api/v1/does-not-exist"] {
+            let resp = app
+                .clone()
+                .oneshot(Request::get(uri).body(axum::body::Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let h = resp.headers();
+            assert_eq!(h.get("x-content-type-options").unwrap(), "nosniff");
+            assert_eq!(h.get("x-frame-options").unwrap(), "DENY");
+            assert_eq!(h.get("referrer-policy").unwrap(), "no-referrer");
+            assert!(h.contains_key("permissions-policy"));
+            assert!(h.contains_key("strict-transport-security"));
+        }
+    }
+
+    #[tokio::test]
+    async fn metrics_exposes_prometheus_gauges() {
+        let pool = test_pool().await;
+        let app = build_app(AppState {
+            pool,
+            jwt_secret: secret(),
+        });
+        let resp = app
+            .oneshot(
+                Request::get("/metrics")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(resp.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/plain"));
+        let bytes = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        let txt = String::from_utf8(bytes.to_vec()).unwrap();
+        for key in [
+            "ag_uptime_seconds",
+            "ag_version_info",
+            "ag_db_pool_size",
+            "ag_db_pool_idle",
+        ] {
+            assert!(txt.contains(key), "missing {key}:\n{txt}");
+        }
     }
 
     #[tokio::test]

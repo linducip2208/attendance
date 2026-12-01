@@ -137,6 +137,8 @@ name = "ag-android"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "jni 0.21.1",
+ "ndk-context",
  "reqwest",
  "serde",
  "serde_json",
@@ -291,6 +293,8 @@ name = "ag-worker"
 version = "0.1.0"
 dependencies = [
  "ag-db",
+ "chrono",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",

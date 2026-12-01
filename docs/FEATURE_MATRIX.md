@@ -12,6 +12,7 @@
 | D2 | Phone change OTP (hashed, expiring, attempt-capped, one-time) | VERIFIED | wrong/right/replay E2E-tested; SMS delivery BLOCKED_EXTERNAL |
 | D3 | Biometric enrollment registry (consent + safe S3-key refs) | VERIFIED | validation + privacy-scoped list tests |
 | E1 | Device binding + sharing guard + revocation | VERIFIED | DB constraints + API tests |
+| E3 | Session token in AndroidKeyStore (AES/GCM, TEE-bound key) + encrypted file backup, memory authoritative | VERIFIED (emulator) | blob unit tests + on-device `KEYSTORE_OK roundtrip` |
 | E2 | P-256 ECDSA challenge-response (registered keys only) | VERIFIED | roundtrip/tamper unit tests + API crypto+replay test |
 | F1 | Liveness one-time nonce bound to check-in txn | VERIFIED | consume-in-txn; replay/expired tests |
 | F2 | Face model verification | BLOCKED_EXTERNAL | threshold gate + audit only (honest limitation) |
@@ -20,10 +21,10 @@
 | I1 | Shifts/schedules/rules/branches/departments CRUD + **assignment + bulk atomic** + late-arrival (shift+grace+WIB, overnight wrap) | VERIFIED | assign/list/bulk/conflict tests + late/on-time/overnight tests + live E2E |
 | J1 | Risk engine (DB weights) + evidence + investigations + review | VERIFIED | fraud tests; advisory-only + appeal path |
 | K1 | Dashboard 20 pages + CSV export + reports SVG chart (real data) + build green | VERIFIED | `tsc` clean, `next build` green |
-| L1 | Android: Rust core + Slint UI (login/history/profile) + APK arm64/x86_64, emulator install/launch/render/login-E2E | VERIFIED (emulator) | login `OK user=employee #43` + server 200 row; native HW bindings pending |
-| M1 | API quality: request-ID, CORS, timeouts, JSON 404, OpenAPI 0.7.4 (62/62, zero drift) | VERIFIED | oneshot + contract-drift script |
+| L1 | Android: Rust core + Slint UI + **real GPS check-in E2E** (JNI LocationManager, mock-screened) + history/profile + APK arm64/x86_64 | VERIFIED (emulator) | `CHECKIN_OK id=2797 risk=0` on-device + server row DEV-001 CheckedIn; login E2E; camera/Keystore native pending |
+| M1 | API quality: request-ID, CORS, timeouts, JSON 404, **security headers**, OpenAPI 0.7.4 (62/62, zero drift) | VERIFIED | oneshot + contract-drift + headers tests |
 | N1 | Audit hash-chain + verify endpoint | VERIFIED | E2E `valid:true (8 events)` on MySQL |
-| N2 | Notifications (rows + HR fraud digest) + read | VERIFIED | CRUD + digest idempotency tests; worker live |
-| O1 | **66 tests green**; fmt + clippy clean; Slint compiles + instantiates | VERIFIED | `cargo test --workspace`, gates |
-| P1 | Pool config, graceful shutdown, 30s timeouts, **k6 + worker verified live** | IMPLEMENTED | k6: 10VU/60s 636 iter 100%; 10VU/40s paced 170 iter 100% checks (p95 18ms, 20x 429 rate-limit benar); worker 2 cycles + backup drill |
+| N2 | Notifications (rows + HR fraud digest) + read + **webhook fan-out** | VERIFIED | CRUD + digest idempotency tests; webhook unit + local-mock + live fire to catcher |
+| O1 | **76 tests green**; fmt + clippy clean; Slint compiles + instantiates | VERIFIED | `cargo test --workspace`, gates |
+| P1 | Pool config, graceful shutdown, 30s timeouts, **/metrics Prometheus**, **k6 + worker verified live** | IMPLEMENTED | metrics live-verified; k6: 10VU/60s 636 iter 100%; 10VU/40s 170 iter 100% (p95 18ms); **30VU/60s 600 iter 100% checks (p95 71ms, 150x 429 benar)**; worker 2 cycles + backup drill |
 | P2 | Check-in rate limiting (30/min/employee, idempotent-safe) | VERIFIED | 31-rapid-fire test trips 429 |

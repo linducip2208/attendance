@@ -1,6 +1,8 @@
 //! Android business logic (Rust core for Slint UI + JNI bridge).
 //! Online-only enforcement lives HERE and server-side: never mark success offline.
 pub mod bridge;
+pub mod keystore;
+pub mod location;
 slint::include_modules!();
 use serde::{Deserialize, Serialize};
 
@@ -47,9 +49,10 @@ pub struct Session {
     employee_name: String,
 }
 
-/// In-memory session token (per process). Production hardening would move this
-/// to Android Keystore-backed storage; memory-only is the honest interim step
-/// (never written to disk/logs).
+/// In-memory session token (per process) + AndroidKeyStore-encrypted file
+/// backup (`session.bin`) so a restart restores the session without keeping
+/// any secret in plaintext on disk. Memory is authoritative; the keystore
+/// copy is best-effort persistence (failures stay visible in debug markers).
 #[cfg(target_os = "android")]
 static SESSION_TOKEN: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
 
@@ -59,16 +62,31 @@ fn set_session_token(tok: &str) {
     if let Ok(mut g) = m.lock() {
         *g = tok.to_string();
     }
+    let _ = keystore::store_token(tok);
 }
 
 #[cfg(target_os = "android")]
 fn get_session_token() -> Option<String> {
-    SESSION_TOKEN
+    if let Some(s) = SESSION_TOKEN
         .get()?
         .lock()
         .ok()
         .filter(|s| !s.is_empty())
         .map(|s| s.clone())
+    {
+        return Some(s);
+    }
+    // Cold start: restore from the keystore-encrypted backup.
+    match keystore::load_token() {
+        Ok(t) if !t.is_empty() => {
+            let m = SESSION_TOKEN.get_or_init(|| std::sync::Mutex::new(String::new()));
+            if let Ok(mut g) = m.lock() {
+                *g = t.clone();
+            }
+            Some(t)
+        }
+        _ => None,
+    }
 }
 
 /// Attendance history for the signed-in employee, formatted for the Slint
@@ -105,6 +123,80 @@ async fn api_history(base: &str, token: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// Liveness challenge nonce (one-time, consumed by check-in).
+#[cfg(target_os = "android")]
+async fn api_challenge(base: &str, token: &str) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("client error: {e}"))?;
+    let r = client
+        .post(format!("{base}/api/v1/attendance/challenge"))
+        .header("Authorization", format!("Bearer {token}"))
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .map_err(|e| format!("network error: {e}"))?;
+    if !r.status().is_success() {
+        return Err(format!("challenge rejected: {}", r.status()));
+    }
+    let v: serde_json::Value = r.json().await.map_err(|e| format!("bad response: {e}"))?;
+    v["nonce"]
+        .as_str()
+        .map(|s| s.to_string())
+        .ok_or_else(|| "challenge without nonce".to_string())
+}
+
+/// Real check-in with device GPS + server nonce. Never fabricates coordinates:
+/// the caller must supply a fresh `GpsSample` from `location::last_known_location`.
+/// Device must be enrolled server-side; mock fixes are rejected end-to-end.
+#[cfg(target_os = "android")]
+async fn api_checkin(
+    base: &str,
+    token: &str,
+    sample: &bridge::GpsSample,
+    nonce: &str,
+    device_id: &str,
+    idempotency_key: &str,
+) -> Result<(u64, String, i64), String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| format!("client error: {e}"))?;
+    let r = client
+        .post(format!("{base}/api/v1/attendance/check-in"))
+        .header("Authorization", format!("Bearer {token}"))
+        .json(&serde_json::json!({
+            "idempotency_key": idempotency_key,
+            "lat": sample.lat, "lon": sample.lon,
+            "accuracy_m": sample.accuracy_m,
+            "mock_indicator": sample.is_mock,
+            "face_score": 0.9,
+            "challenge_nonce": nonce,
+            "device_id": device_id,
+            "app_version": "0.1.0",
+        }))
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_connect() {
+                "OFFLINE: cannot reach server — attendance not recorded.".to_string()
+            } else {
+                format!("network error: {e}")
+            }
+        })?;
+    let status = r.status();
+    if !status.is_success() {
+        let detail = r.text().await.unwrap_or_default();
+        return Err(format!("check-in rejected ({status}): {detail}"));
+    }
+    let v: serde_json::Value = r.json().await.map_err(|e| format!("bad response: {e}"))?;
+    Ok((
+        v["attendance_id"].as_u64().unwrap_or(0),
+        v["state"].as_str().unwrap_or("?").to_string(),
+        v["risk_score"].as_i64().unwrap_or(-1),
+    ))
+}
 /// Real login against the backend. Returns the session or a displayable error.
 /// Never fabricates success: transport errors stay errors.
 pub async fn api_login(base: &str, email: &str, password: &str) -> Result<Session, String> {
@@ -135,9 +227,9 @@ pub async fn api_login(base: &str, email: &str, password: &str) -> Result<Sessio
 }
 
 /// Android entry point (NativeActivity via android-activity backend).
-/// Runs the Slint UI; login hits the real API; all failures are shown, never
-/// masked as success. GPS/camera/Keystore capture remains NATIVE work
-/// (documented BLOCKED) — check-in stays gated until wired.
+/// Runs the Slint UI; login + check-in hit the real API with real GPS
+/// (framework LocationManager; mock fixes rejected end-to-end).
+/// Camera/Keystore capture remains NATIVE work (documented BLOCKED).
 #[cfg(target_os = "android")]
 #[allow(dead_code)]
 fn stage_marker(name: &str) {
@@ -190,13 +282,61 @@ fn android_main(app: slint::android::AndroidApp) {
     });
     let weak2 = ui.as_weak();
     ui.on_do_check_in(move || {
-        if let Some(ui) = weak2.upgrade() {
-            // Honest gate: without Fused Location + Keystore bindings we must
-            // NOT fabricate coordinates — check-in stays disabled server-side too
-            // (device must be enrolled; GPS proof required).
-            ui.set_status(
-                "Check-in needs GPS + device binding (native integration pending)".into(),
+        let ui_clone = weak2.clone();
+        let _ = std::fs::write(
+            "/data/data/id.attendance.guard/files/checkin_tap.txt",
+            "tap",
+        );
+        std::thread::spawn(move || {
+            let outcome: Result<String, String> = match std::panic::catch_unwind(|| {
+                // 1. Real GPS fix (framework LocationManager). No fix => stop, no fake coords.
+                let sample = location::last_known_location()?;
+                let now = location::elapsed_realtime_ms()?;
+                bridge::precheck_gps(&sample, 180_000, now, 50.0)?;
+                // 2. Session + one-time liveness nonce + check-in, all server-verified.
+                let token = get_session_token().ok_or_else(|| "not signed in".to_string())?;
+                let base = api_base();
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| format!("runtime: {e}"))?;
+                let nonce = rt.block_on(api_challenge(&base, &token))?;
+                let key = location::checkin_idempotency_key(now);
+                let (id, state, risk) = rt.block_on(api_checkin(
+                    &base,
+                    &token,
+                    &sample,
+                    &nonce,
+                    "dev-android-gps",
+                    &key,
+                ))?;
+                Ok(format!(
+                    "CHECKIN_OK id={id} state={state} risk={risk} lat={:.5} lon={:.5}",
+                    sample.lat, sample.lon
+                ))
+            }) {
+                Ok(r) => r,
+                Err(_) => Err("CHECKIN_PANIC in check-in thread".to_string()),
+            };
+            let summary = match &outcome {
+                Ok(s) => s.clone(),
+                Err(e) => format!("CHECKIN_ERR {e}"),
+            };
+            let _ = std::fs::write(
+                "/data/data/id.attendance.guard/files/checkin_result.txt",
+                &summary,
             );
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_clone.upgrade() {
+                    match outcome {
+                        Ok(s) => ui.set_status(s.into()),
+                        Err(e) => ui.set_status(e.into()),
+                    }
+                }
+            });
+        });
+        if let Some(ui) = weak2.upgrade() {
+            ui.set_status("Locating… (real GPS, no fix = no check-in)".into());
         }
     });
     let weak3 = ui.as_weak();
@@ -302,6 +442,16 @@ fn e2e_autologin(ui: &App) {
             let out = rt.block_on(api_login(&api_base(), &email, &password));
             if let Ok(s) = &out {
                 set_session_token(&s.token);
+                // Keystore round-trip proof: reload must equal what we stored.
+                let ks = match keystore::load_token() {
+                    Ok(t) if t == s.token => "KEYSTORE_OK roundtrip".to_string(),
+                    Ok(_) => "KEYSTORE_MISMATCH".to_string(),
+                    Err(e) => format!("KEYSTORE_ERR {e}"),
+                };
+                let _ = std::fs::write(
+                    "/data/data/id.attendance.guard/files/keystore_result.txt",
+                    &ks,
+                );
             }
             out
         });

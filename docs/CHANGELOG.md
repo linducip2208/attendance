@@ -1,5 +1,32 @@
 # CHANGELOG
 
+## 0.7.15 (2026-12-01, iterasi 27)
+- Worker webhook alerting: digest fraud → POST JSON ke ALERT_WEBHOOK_URL (best-effort, DB tetap kanal utama)
+- Live fire: investigasi nyata → notifikasi HR → webhook JSON tiba di catcher (200)
+- 76 tests green (worker 3: payload + mock-catcher + graceful-fail); fmt + clippy bersih
+
+## 0.7.14 (2026-12-01, iterasi 26)
+- Android Keystore: token sesi AES/GCM (kunci TEE-bound) + backup file terenkripsi; roundtrip OK di perangkat
+- Regresi GPS lolos: CHECKIN_OK id=2798 (risk 0) + baris server cocok + bukti screenshot status
+- 73 tests green (keystore blob 3); fmt + clippy bersih; APK rebuild + install + grant + geo fix
+
+## 0.7.13 (2026-12-01, iterasi 25)
+- Android GPS nyata end-to-end: LocationManager via JNI + PendingIntent trigger + cache poll, screening mock on
+- E2E di emulator: CHECKIN_OK id=2797 (risk 0, koordinat geo-fix riil) + baris server cocok (DEV-001 CheckedIn)
+- Lokasi tanpa fix = error jujur; tap callback anti-panik (catch_unwind) + marker tap
+- 68 tests green (ag-android 7); fmt bersih; APK x86_64 rebuild + install + grant + geo fix terverifikasi
+
+## 0.7.12 (2026-12-01, iterasi 24)
+- Observability: GET /metrics (Prometheus text: uptime, version, pool gauges) + test → 33/33 API, 68 total
+- Live-verified /metrics di server real; drift script mencakup /metrics sebagai endpoint operasional (62/62 zero)
+- 68 tests green; fmt + clippy bersih; dashboard tsc + build green (20 halaman)
+
+## 0.7.11 (2026-11-30, iterasi 23)
+- Security headers middleware (nosniff/DENY/no-referrer/permissions/HSTS) + test → 32/32 API, 67 total
+- k6 30VU/60s skala penuh: 600 iter, 100% checks (3450/3450), checkin p95 71ms, 150x 429 benar
+- Cleanup K6-% tuntas via cmd redirect (remaining=0); skrip clean-k6.sql terdokumentasi
+- 67 tests green; fmt + clippy bersih; dashboard tsc + build green (20 halaman)
+
 ## 0.7.10 (2026-11-30, iterasi 22)
 - Dashboard shifts: bulk assign UI (textarea, all-or-nothing, pakai endpoint /bulk)
 - k6 burst diperbaiki jujur: pacing realistis + counter rate_limited_correct; hasil 10VU/40s: 170 iter, 100% checks, p95 18ms, 20x 429 yang benar (limiter bekerja)

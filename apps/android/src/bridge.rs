@@ -1,9 +1,7 @@
 //! Android platform bridge (JNI/minimal): contracts the Rust core in
-//! apps/android/src/lib.rs with platform APIs. Each function documents the
-//! Android API it binds to and what is verified server-side instead.
-//!
-//! Status: signatures + validation logic implemented and unit-tested;
-//! actual `ndk`/`jni` wiring requires the Android SDK (BLOCKED_EXTERNAL here).
+//! apps/android/src/lib.rs with platform APIs. GPS acquisition is WIRED
+//! (apps/android/src/location.rs: framework LocationManager via JNI);
+//! camera/Keystore native bindings remain BLOCKED_EXTERNAL.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

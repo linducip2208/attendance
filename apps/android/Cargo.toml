@@ -10,6 +10,9 @@ chrono = "0.4"
 slint = { version = "1.19.1", features = ["backend-android-activity-06"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots"] }
 tokio = { version = "1", features = ["rt", "macros"] }
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
 
 [lib]
 name = "ag_android"
@@ -29,3 +32,7 @@ uses_cleartext_traffic = true
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.INTERNET"
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_FINE_LOCATION"
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_COARSE_LOCATION"

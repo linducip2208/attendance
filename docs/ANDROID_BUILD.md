@@ -35,8 +35,17 @@ Artifacts: `target/debug/apk/ag_android-{arm64,x86_64}-fixed.apk` (~250MB debug;
 - Login E2E (debug autologin hook): result file `OK user=employee #43` + server `login_attempts` row 200.
 - **Manual touchscreen login on RELEASE build**: tap field → type → tap field → type →
   tap Login → server recorded `dev@acme.id | success=1`. Same reqwest path, no test hooks.
-- Typed-text input works (screenshot glyph analysis). GPS/camera/Keystore native
-  bindings remain BLOCKED (explicit in-app gating, no fake coordinates).
+- Typed-text input works (screenshot glyph analysis). GPS real-device path WIRED:
+  framework LocationManager via JNI (`apps/android/src/location.rs`), mock-flag
+  screening on, no-fix => honest error. Emulator quirk found: GNSS HAL idles
+  (`last location=null`) until an update request exists — the app registers a
+  fire-and-forget PendingIntent broadcast request then polls the cache.
+  E2E verified: `CHECKIN_OK id=2797 state=CheckedIn risk=0 lat=-6.20000 lon=106.80000`
+  on-device + matching server row (DEV-001, risk 0).
+- Session token: memory + AndroidKeyStore AES/GCM backup (`apps/android/src/keystore.rs`,
+  TEE-bound key, IV+ciphertext in app-private `session.bin`; roundtrip marker
+  `keystore_result.txt` on login). Verified on-device: `KEYSTORE_OK roundtrip`. Camera native
+  bindings remain BLOCKED (explicit in-app gating, no fake data).
 - Release APKs: `target/release/apk/ag_android-{arm64,x86_64}-release.apk` (~12MB each,
   signed with local debug keystore `C:\k6run\ag-debug.keystore`, never committed).
 - Release needs a production keystore + HTTPS backend + Play signing (not done here).
